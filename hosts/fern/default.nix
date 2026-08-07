@@ -84,6 +84,8 @@
     role = "server";
     tokenFile = config.sops.secrets.k3s.path;
     extraFlags = [
+      # Disable the default Traefik controller as we run dual controllers manually.
+      "--disable=traefik"
       # Bind node identity and overlay network to Tailscale
       "--flannel-iface=tailscale0"
       "--node-ip=100.77.88.58"
