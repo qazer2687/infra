@@ -11,11 +11,14 @@
     services.nfs.server = {
       enable = true;
       exports = ''
-        /mnt/storage *(rw,sync,no_subtree_check,no_root_squash,insecure)
+        /mnt/storage 100.64.0.0/10(rw,sync,no_subtree_check,no_root_squash) fd7a:115c:a1e0::/48(rw,sync,no_subtree_check,no_root_squash)
       '';
     };
-    
-    networking.firewall.allowedTCPPorts = [ 2049 ];
-    networking.firewall.allowedUDPPorts = [ 2049 ];
+    services.nfs.settings.nfsd = {
+      vers3 = false;
+      vers4 = true;
+    };
+
+    networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 2049 ];
   };
 }
