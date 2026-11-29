@@ -119,6 +119,7 @@
 
 
   modules = {
+    backup.enable = true;
     core.enable = true;
     dbus.enable = true;
     nh.enable = true;
