@@ -15,15 +15,80 @@ DETACH_CUTOFF="$(date -d 'today 07:12' +%s)"
 WORKDIR="$(mktemp -d)"
 FAILED_REASON=''
 CLEANUP_RC=0
+BACKUP_SIZE_BYTES=''
+BACKUP_DURATION_SECONDS=''
+
+format_duration() {
+  awk -v seconds="${1:-}" 'BEGIN {
+    if (seconds == "") { printf "n/a"; exit }
+    seconds = int(seconds + 0)
+    if (seconds < 60) printf "%ds", seconds
+    else if (seconds < 3600) printf "%dm %ds", int(seconds / 60), seconds % 60
+    else printf "%dh %dm %ds", int(seconds / 3600), int((seconds % 3600) / 60), seconds % 60
+  }'
+}
+
+format_size() {
+  awk -v bytes="${1:-}" 'BEGIN {
+    if (bytes == "") { printf "n/a"; exit }
+    bytes += 0
+    split("B KB MB GB TB PB", units, " ")
+    i = 1
+    while (bytes >= 1024 && i < 6) { bytes /= 1024; i++ }
+    printf "%.0f %s", bytes, units[i]
+  }'
+}
 
 notify() {
   local status="$1"
   local message="$2"
-  local payload
+  local description color reason payload
 
   [ -r "$WEBHOOKFILE" ] || return 0
 
-  payload="$(jq -n --arg content "fern backup: $status - $message" '{content: $content}')"
+  case "$status" in
+    success)
+      description='backup completed'
+      color=5763719
+      reason=''
+      ;;
+    failure)
+      description='backup failed'
+      color=15548997
+      reason="$message"
+      ;;
+    start)
+      description='backup started'
+      color=3447003
+      reason=''
+      ;;
+    *)
+      description="$message"
+      color=3447003
+      reason=''
+      ;;
+  esac
+
+  payload="$(jq -n \
+    --arg description "$description" \
+    --argjson color "$color" \
+    --arg host 'fern' \
+    --arg duration "$(format_duration "$BACKUP_DURATION_SECONDS")" \
+    --arg size "$(format_size "$BACKUP_SIZE_BYTES")" \
+    --arg reason "$reason" \
+    --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    '{
+      embeds: [{
+        description: $description,
+        color: $color,
+        fields: ([
+          {name: "Host", value: $host, inline: true},
+          {name: "Duration", value: $duration, inline: true},
+          {name: "Size", value: $size, inline: true}
+        ] + (if $reason == "" then [] else [{name: "Reason", value: $reason, inline: false}] end)),
+        timestamp: $timestamp
+      }]
+    }')"
   curl --fail --silent --show-error --max-time 10 \
     -H 'Content-Type: application/json' \
     -d "$payload" \
@@ -488,6 +553,7 @@ sleep 60
 wait_for_backup
 
 restic -r "$REPO" --password-file "$PASSFILE" backup \
+  --json --quiet \
   --tag fern-daily \
   --tag "$(date -u +%Y%m%dT%H%M%SZ)" \
   /mnt/storage/backupstore \
@@ -496,4 +562,11 @@ restic -r "$REPO" --password-file "$PASSFILE" backup \
   --exclude=/mnt/storage/data/anime \
   --exclude=/mnt/storage/data/movies \
   --exclude=/mnt/storage/data/series \
-  --exclude=/mnt/storage/data/shows
+  --exclude=/mnt/storage/data/shows \
+  > "$WORKDIR/restic-backup.jsonl"
+
+summary="$(jq -r 'select(.message_type == "summary")' "$WORKDIR/restic-backup.jsonl" 2>/dev/null | tail -n 1 || true)"
+if [ -n "$summary" ]; then
+  BACKUP_SIZE_BYTES="$(printf '%s' "$summary" | jq -r '.total_bytes_processed // empty' 2>/dev/null || true)"
+  BACKUP_DURATION_SECONDS="$(printf '%s' "$summary" | jq -r '.total_duration // empty' 2>/dev/null || true)"
+fi
