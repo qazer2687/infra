@@ -17,6 +17,9 @@ FAILED_REASON=''
 CLEANUP_RC=0
 BACKUP_SIZE_BYTES=''
 BACKUP_DURATION_SECONDS=''
+BACKUP_ADDED_BYTES=''
+BACKUP_FILES_SUMMARY=''
+DESTINATION=''
 
 format_duration() {
   awk -v seconds="${1:-}" 'BEGIN {
@@ -35,60 +38,115 @@ format_size() {
     split("B KB MB GB TB PB", units, " ")
     i = 1
     while (bytes >= 1024 && i < 6) { bytes /= 1024; i++ }
-    printf "%.0f %s", bytes, units[i]
+    if (bytes >= 10) {
+      value = sprintf("%.0f", bytes)
+    } else {
+      value = sprintf("%.1f", bytes)
+      sub(/\.0$/, "", value)
+    }
+    printf "%s %s", value, units[i]
   }'
 }
+
+resolve_destination() {
+  local repo_host resolved
+  repo_host="${REPO#*@}"
+  repo_host="${repo_host%%:*}"
+
+  resolved="$repo_host"
+  if [ -r /etc/ssh/ssh_known_hosts ]; then
+    resolved="$(
+      awk -v host="$repo_host" '
+        {
+          n = split($1, names, ",")
+          for (i = 1; i <= n; i++) {
+            if (names[i] == host) {
+              for (j = 1; j <= n; j++) {
+                if (names[j] != host) {
+                  print names[j]
+                  exit
+                }
+              }
+            }
+          }
+        }
+      ' /etc/ssh/ssh_known_hosts
+    )"
+    [ -n "$resolved" ] || resolved="$repo_host"
+  fi
+  DESTINATION="$resolved"
+}
+
+resolve_destination
 
 notify() {
   local status="$1"
   local message="$2"
-  local description color reason payload
+  local title color reason total scanned added files fields payload
 
   [ -r "$WEBHOOKFILE" ] || return 0
 
   case "$status" in
     success)
-      description='backup completed'
+      title='Backup Job [COMPLETED]'
       color=5763719
       reason=''
       ;;
     failure)
-      description='backup failed'
+      title='Backup Job [FAILED]'
       color=15548997
       reason="$message"
       ;;
     start)
-      description='backup started'
+      title='Backup Job [STARTED]'
       color=3447003
       reason=''
       ;;
     *)
-      description="$message"
+      title="$message"
       color=3447003
       reason=''
       ;;
   esac
 
-  payload="$(jq -n \
-    --arg description "$description" \
-    --argjson color "$color" \
+  total="$(format_duration "$(( $(date +%s) - WINDOW_EPOCH ))")"
+  scanned="$(format_size "$BACKUP_SIZE_BYTES")"
+  added="$(format_size "$BACKUP_ADDED_BYTES")"
+  files="$BACKUP_FILES_SUMMARY"
+
+  fields="$(jq -n \
     --arg host 'fern' \
-    --arg duration "$(format_duration "$BACKUP_DURATION_SECONDS")" \
-    --arg size "$(format_size "$BACKUP_SIZE_BYTES")" \
+    --arg destination "$DESTINATION" \
+    --arg status "$status" \
+    --arg duration "$total" \
+    --arg scanned "$scanned" \
+    --arg added "$added" \
+    --arg files "$files" \
     --arg reason "$reason" \
+    '([
+      {name: "Host", value: $host, inline: true},
+      {name: "Destination", value: $destination, inline: true}
+    ]
+    + (if $status == "start" then [] else [{name: "Duration", value: $duration, inline: true}] end)
+    + (if $status == "success" and $scanned != "n/a" then [{name: "Scanned", value: $scanned, inline: true}] else [] end)
+    + (if $status == "success" and $added != "n/a" then [{name: "Added", value: $added, inline: true}] else [] end)
+    + (if $status == "success" and $files != "" then [{name: "Files", value: $files, inline: false}] else [] end)
+    + (if $status == "failure" and $reason != "" then [{name: "Reason", value: $reason, inline: false}] else [] end))')"
+
+  payload="$(jq -n \
+    --arg title "$title" \
+    --argjson color "$color" \
+    --argjson fields "$fields" \
+    --arg footer "$(date '+%H:%M:%S %d/%m/%y')" \
     --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '{
-      embeds: [{
-        description: $description,
-        color: $color,
-        fields: ([
-          {name: "Host", value: $host, inline: true},
-          {name: "Duration", value: $duration, inline: true},
-          {name: "Size", value: $size, inline: true}
-        ] + (if $reason == "" then [] else [{name: "Reason", value: $reason, inline: false}] end)),
-        timestamp: $timestamp
-      }]
-    }')"
+    '{embeds: [{
+      title: $title,
+      color: $color,
+      fields: $fields,
+      footer: {text: $footer},
+      timestamp: $timestamp
+    }]}')"
+
   curl --fail --silent --show-error --max-time 10 \
     -H 'Content-Type: application/json' \
     -d "$payload" \
@@ -569,4 +627,11 @@ summary="$(jq -r 'select(.message_type == "summary")' "$WORKDIR/restic-backup.js
 if [ -n "$summary" ]; then
   BACKUP_SIZE_BYTES="$(printf '%s' "$summary" | jq -r '.total_bytes_processed // empty' 2>/dev/null || true)"
   BACKUP_DURATION_SECONDS="$(printf '%s' "$summary" | jq -r '.total_duration // empty' 2>/dev/null || true)"
+  BACKUP_ADDED_BYTES="$(printf '%s' "$summary" | jq -r '.data_added // empty' 2>/dev/null || true)"
+  files_new="$(printf '%s' "$summary" | jq -r '.files_new // empty' 2>/dev/null || true)"
+  files_changed="$(printf '%s' "$summary" | jq -r '.files_changed // empty' 2>/dev/null || true)"
+  files_unmodified="$(printf '%s' "$summary" | jq -r '.files_unmodified // empty' 2>/dev/null || true)"
+  if [ -n "$files_new" ] && [ -n "$files_changed" ] && [ -n "$files_unmodified" ]; then
+    BACKUP_FILES_SUMMARY="$(printf '+%s new · ~%s changed · %s unmodified' "$files_new" "$files_changed" "$files_unmodified")"
+  fi
 fi
