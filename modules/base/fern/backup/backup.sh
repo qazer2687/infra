@@ -623,7 +623,7 @@ restic -r "$REPO" --password-file "$PASSFILE" backup \
   --exclude=/mnt/storage/data/shows \
   > "$WORKDIR/restic-backup.jsonl"
 
-summary="$(jq -r 'select(.message_type == "summary")' "$WORKDIR/restic-backup.jsonl" 2>/dev/null | tail -n 1 || true)"
+summary="$(jq -c -r 'select(.message_type == "summary")' "$WORKDIR/restic-backup.jsonl" 2>/dev/null | tail -n 1 || true)"
 if [ -n "$summary" ]; then
   BACKUP_SIZE_BYTES="$(printf '%s' "$summary" | jq -r '.total_bytes_processed // empty' 2>/dev/null || true)"
   BACKUP_DURATION_SECONDS="$(printf '%s' "$summary" | jq -r '.total_duration // empty' 2>/dev/null || true)"
