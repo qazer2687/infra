@@ -136,6 +136,8 @@
     chrony.enable = true;
   };
 
+  systemd.services.tailscaled.restartIfChanged = lib.mkForce false;
+
   # Did you read the comment?
   system.stateVersion = "25.11";
 }
