@@ -11,15 +11,23 @@ WINDOW_START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 WINDOW_EPOCH="$(date -u +%s)"
 RUN_ID="$(date -u +%Y%m%d-%H%M%S)"
 BACKUP_JOB="fern-backup-$RUN_ID"
-DETACH_CUTOFF="$(date -d 'today 07:12' +%s)"
 WORKDIR="$(mktemp -d)"
 FAILED_REASON=''
 CLEANUP_RC=0
+CLEANUP_REASON=''
 BACKUP_SIZE_BYTES=''
 BACKUP_DURATION_SECONDS=''
 BACKUP_ADDED_BYTES=''
 BACKUP_FILES_SUMMARY=''
 DESTINATION=''
+
+TOTAL_TIMEOUT=${TOTAL_TIMEOUT:-10800}
+DETACH_TIMEOUT=${DETACH_TIMEOUT:-600}
+LONGHORN_BACKUP_TIMEOUT=${LONGHORN_BACKUP_TIMEOUT:-900}
+POD_TERMINATION_TIMEOUT=${POD_TERMINATION_TIMEOUT:-280}
+RESTORE_TIMEOUT=${RESTORE_TIMEOUT:-600}
+KUBECTL_REQUEST_TIMEOUT=${KUBECTL_REQUEST_TIMEOUT:-30s}
+TOTAL_DEADLINE=$((WINDOW_EPOCH + TOTAL_TIMEOUT))
 
 format_duration() {
   awk -v seconds="${1:-}" 'BEGIN {
@@ -46,6 +54,10 @@ format_size() {
     }
     printf "%s %s", value, units[i]
   }'
+}
+
+kubectl() {
+  command kubectl --request-timeout="${KUBECTL_REQUEST_TIMEOUT}" "$@"
 }
 
 resolve_destination() {
@@ -78,6 +90,11 @@ resolve_destination() {
 }
 
 resolve_destination
+
+exec 9>/run/fern-restic.lock
+flock -n 9 || fail 'another backup/retention/check is running'
+
+DETACH_DEADLINE=$((SCALE_EPOCH + DETACH_TIMEOUT))
 
 notify() {
   local status="$1"
@@ -179,7 +196,7 @@ check_pod_failures() {
 
     if [ -z "$json" ]; then
       printf '%s\n' "$uid" >> "$WORKDIR/pod-done.tsv"
-      if [ "$elapsed" -ge 280 ]; then
+      if [ "$elapsed" -ge "$POD_TERMINATION_TIMEOUT" ]; then
         fail "pod $ns/$name took ${elapsed}s to terminate"
       fi
       continue
@@ -188,7 +205,7 @@ check_pod_failures() {
     current_uid="$(printf '%s' "$json" | jq -r '.metadata.uid // ""')"
     if [ "$current_uid" != "$uid" ]; then
       printf '%s\n' "$uid" >> "$WORKDIR/pod-done.tsv"
-      if [ "$elapsed" -ge 280 ]; then
+      if [ "$elapsed" -ge "$POD_TERMINATION_TIMEOUT" ]; then
         fail "pod $ns/$name took ${elapsed}s to terminate"
       fi
       continue
@@ -197,7 +214,7 @@ check_pod_failures() {
     phase="$(printf '%s' "$json" | jq -r '.status.phase // ""')"
     if [ "$phase" = 'Succeeded' ] || [ "$phase" = 'Completed' ]; then
       printf '%s\n' "$uid" >> "$WORKDIR/pod-done.tsv"
-      if [ "$elapsed" -ge 280 ]; then
+      if [ "$elapsed" -ge "$POD_TERMINATION_TIMEOUT" ]; then
         fail "pod $ns/$name took ${elapsed}s to terminate"
       fi
       continue
@@ -220,7 +237,7 @@ check_pod_failures() {
       fail "force-kill detected while terminating: $ns/$name"
     fi
 
-    if [ "$elapsed" -ge 280 ]; then
+    if [ "$elapsed" -ge "$POD_TERMINATION_TIMEOUT" ]; then
       fail "pod $ns/$name took ${elapsed}s to terminate"
     fi
   done < "$WORKDIR/pods.tsv"
@@ -235,7 +252,7 @@ pods_gone() {
     [ -n "$uid" ] || continue
     is_pod_done "$uid" && continue
 
-    json="$(kubectl -n "$ns" get pod "$name" -o json 2>/dev/null || true)"
+    json="$(kubectl -n "$ns" get pod "$name" -o json 2>/dev/null)" || fail "failed to query pod $ns/$name"
     [ -z "$json" ] && continue
 
     current_uid="$(printf '%s' "$json" | jq -r '.metadata.uid // ""')"
@@ -253,24 +270,41 @@ pods_gone() {
 }
 
 longhorn_detached() {
-  local not_detached
+  local volumes_json va_json not_ready
 
-  not_detached="$(kubectl -n longhorn-system get volumes.longhorn.io -o json \
-    | jq -r '.items[] | select((.status.state // "") != "detached") | .metadata.name' \
-    | wc -l)"
+  volumes_json="$(kubectl -n longhorn-system get volumes.longhorn.io -o json)" || fail 'failed to query Longhorn volumes'
+  va_json="$(kubectl -n longhorn-system get volumeattachments.longhorn.io -o json)" || fail 'failed to query Longhorn volumeattachments'
 
-  [ "$not_detached" -eq 0 ]
+  not_ready="$(printf '%s\n%s' "$volumes_json" "$va_json" | jq -r --slurp '
+    .[0].items[] as $v
+    | .[1].items[] as $va
+    | select($va.spec.volume == $v.metadata.name)
+    | select(
+        ($v.status.state // "") != "detached"
+        or (($v.spec.nodeID // "") != "")
+        or (($v.status.currentNodeID // "") != "")
+        or (($v.status.currentMigrationNodeID // "") != "")
+        or (($v.status.restoreRequired // false) == true)
+        or ($va.spec.attachmentTickets // {} | length > 0)
+      )
+    | $v.metadata.name
+  ')"
+
+  [ -z "$not_ready" ]
 }
 
 restore_workloads() {
-  local kind ns name replicas deadline
+  local kind ns name replicas
 
   [ -f "$WORKDIR/scale.tsv" ] || return 0
+
+  local restore_deadline=$((SECONDS + RESTORE_TIMEOUT))
 
   while IFS=$'\t' read -r kind ns name replicas; do
     [ -n "$kind" ] || continue
     if ! kubectl -n "$ns" scale "$kind/$name" --replicas="$replicas" --timeout=90s >/dev/null 2>&1; then
       CLEANUP_RC=1
+      CLEANUP_REASON="${CLEANUP_REASON}failed to scale $kind/$ns/$name; "
     fi
   done < "$WORKDIR/scale.tsv"
 
@@ -278,10 +312,10 @@ restore_workloads() {
     [ -n "$kind" ] || continue
     [ "$replicas" -gt 0 ] || continue
 
-    deadline=$((SECONDS + 600))
     until [ "$(kubectl -n "$ns" get "$kind/$name" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || printf '0')" = "$replicas" ]; do
-      if [ "$SECONDS" -ge "$deadline" ]; then
+      if [ "$SECONDS" -ge "$restore_deadline" ]; then
         CLEANUP_RC=1
+        CLEANUP_REASON="${CLEANUP_REASON}timeout waiting for $kind/$ns/$name to be ready; "
         break
       fi
       sleep 5
@@ -306,41 +340,41 @@ cleanup_stale_snapshot_tickets() {
   local va id snap
 
   : > "$WORKDIR/failed-snapshots.txt"
-  kubectl -n longhorn-system get snapshots.longhorn.io -o json 2>/dev/null \
+  kubectl -n longhorn-system get snapshots.longhorn.io -o json \
     | jq -r --arg window "$WINDOW_START" '
       .items[]
       | select(.metadata.creationTimestamp >= $window)
       | select((.status.error // "") | contains("failed to take snapshot"))
       | .metadata.name
-    ' >> "$WORKDIR/failed-snapshots.txt" || true
+    ' >> "$WORKDIR/failed-snapshots.txt"
 
   while IFS= read -r snap; do
     [ -n "$snap" ] || continue
-    kubectl -n longhorn-system delete snapshots.longhorn.io "$snap" --wait=false >/dev/null 2>&1 \
+    kubectl -n longhorn-system delete snapshots.longhorn.io "$snap" --wait=false \
       || CLEANUP_RC=1
   done < "$WORKDIR/failed-snapshots.txt"
 
   : > "$WORKDIR/all-snapshot-tickets.tsv"
   : > "$WORKDIR/stale-tickets.tsv"
-  kubectl -n longhorn-system get volumeattachments.longhorn.io -o json 2>/dev/null \
+  kubectl -n longhorn-system get volumeattachments.longhorn.io -o json \
     | jq -r '
       .items[]
       | .metadata.name as $va
       | (.spec.attachmentTickets // {})
       | to_entries[]
-      | select(.key | startswith("snapshot-controller-backup-"))
+      | select(.key | startswith("snapshot-controller-backup-") or startswith("backup-controller-backup-"))
       | [$va, .key] | @tsv
-    ' > "$WORKDIR/all-snapshot-tickets.tsv" || true
+    ' > "$WORKDIR/all-snapshot-tickets.tsv"
 
   if [ -s "$WORKDIR/failed-snapshots.txt" ]; then
     grep -F -f "$WORKDIR/failed-snapshots.txt" "$WORKDIR/all-snapshot-tickets.tsv" \
-      > "$WORKDIR/stale-tickets.tsv" || true
+      > "$WORKDIR/stale-tickets.tsv"
   fi
 
   while IFS=$'\t' read -r va id; do
     [ -n "$va" ] || continue
     kubectl -n longhorn-system patch "$va" --type=json \
-      -p="[{\"op\":\"remove\",\"path\":\"/spec/attachmentTickets/$id\"}]" >/dev/null 2>&1 \
+      -p="[{\"op\":\"remove\",\"path\":\"/spec/attachmentTickets/$id\"}]" \
       || CLEANUP_RC=1
   done < "$WORKDIR/stale-tickets.tsv"
 }
@@ -356,6 +390,8 @@ cleanup() {
   restore_workloads
   restore_flux
 
+  kubectl -n longhorn-system delete job "$BACKUP_JOB" --ignore-not-found=true --wait=false >/dev/null 2>&1 || true
+
   if [ "$rc" -eq 0 ] && [ "$CLEANUP_RC" -ne 0 ]; then
     rc=1
   fi
@@ -364,6 +400,7 @@ cleanup() {
     notify 'success' 'backup completed'
   else
     reason="$(cat "$WORKDIR/reason" 2>/dev/null || printf 'exit %s' "$rc")"
+    [ -n "$CLEANUP_REASON" ] && reason="${reason}; ${CLEANUP_REASON}"
     notify 'failure' "$reason"
   fi
 
@@ -395,16 +432,16 @@ verify_detach_coverage() {
     | unique[]
   ' "$WORKDIR"/scaled-*.json > "$WORKDIR/scaled-pvcs.txt"
 
-  jq -r --slurpfile volumes "$WORKDIR/volumes.json" '
+jq -r --slurpfile volumes "$WORKDIR/volumes.json" '
     .items[]
-    | . as $pv
+    | .as $pv
     | select(any($volumes[0].items[]; .metadata.name == $pv.metadata.name))
     | $pv.spec.claimRef
     | select(. != null)
     | .namespace + "/" + .name
-  ' "$WORKDIR/pv.json" | sort -u > "$WORKDIR/longhorn-pvcs.txt"
+  ' "$WORKDIR/pv.json" | LC_ALL=C sort -u > "$WORKDIR/longhorn-pvcs.txt"
 
-  unhandled="$(comm -23 "$WORKDIR/longhorn-pvcs.txt" "$WORKDIR/scaled-pvcs.txt")"
+  unhandled="$(LC_ALL=C comm -23 "$WORKDIR/longhorn-pvcs.txt" "$WORKDIR/scaled-pvcs.txt")"
   [ -z "$unhandled" ] || fail "unhandled Longhorn PVCs: $(printf '%s' "$unhandled" | tr '\n' ' ')"
 }
 
@@ -442,7 +479,6 @@ suspend_resources() {
   kubectl get cronjobs.batch -A -o json \
     | jq -r '
       .items[]
-      | select((.metadata.namespace != "longhorn-system") or (.metadata.name != "backup"))
       | [
           "cronjobs.batch",
           .metadata.namespace,
@@ -474,14 +510,14 @@ record_and_scale() {
             (.kind | ascii_downcase),
             $ns,
             .metadata.name,
-            ((.spec.replicas // 0) | tostring)
+            ((.spec.replicas // (if .kind == "Deployment" then 1 else 0 end)) | tostring)
           ]
         | @tsv
       ' >> "$WORKDIR/scale.tsv"
   done
 
   kubectl get pods -A -o json \
-    | jq -r --argjson namespaces '["apps","media","radio","infra"]' '
+    | jq -r --argjson namespaces "$(printf '%s\n' "${NAMESPACES[@]}" | jq -R . | jq -s .)" '
       .items[]
       | . as $pod
       | select($namespaces | index($pod.metadata.namespace))
@@ -509,8 +545,8 @@ record_and_scale() {
 wait_for_detach() {
   until pods_gone && longhorn_detached; do
     check_pod_failures
-    if [ "$(date +%s)" -ge "$DETACH_CUTOFF" ]; then
-      fail 'workloads or Longhorn volumes not detached by 07:12'
+    if [ "$(date +%s)" -ge "$DETACH_DEADLINE" ]; then
+      fail 'workloads or Longhorn volumes not detached within timeout'
     fi
     sleep 5
   done
@@ -518,24 +554,24 @@ wait_for_detach() {
 }
 
 check_timeout() {
-  if [ $(( $(date -u +%s) - WINDOW_EPOCH )) -ge 10800 ]; then
-    fail 'backup timed out after 3 hours'
+  if [ "$(date -u +%s)" -ge "$TOTAL_DEADLINE" ]; then
+    fail 'backup timed out'
   fi
 }
 
 start_longhorn_backup() {
-  kubectl -n longhorn-system create job "$BACKUP_JOB" --from=cronjob/backup >/dev/null
-  kubectl -n longhorn-system label job "$BACKUP_JOB" "fern-backup-run=$RUN_ID" --overwrite >/dev/null
-  kubectl -n longhorn-system annotate job "$BACKUP_JOB" "fern-backup-window=$WINDOW_START" --overwrite >/dev/null
+  kubectl -n longhorn-system create job "$BACKUP_JOB" --from=cronjob/backup
+  kubectl -n longhorn-system label job "$BACKUP_JOB" "fern-backup-run=$RUN_ID" --overwrite
+  kubectl -n longhorn-system annotate job "$BACKUP_JOB" "fern-backup-window=$WINDOW_START" --overwrite
 }
 
 fresh_job_succeeded() {
-  kubectl -n longhorn-system get job "$BACKUP_JOB" -o json 2>/dev/null \
+  kubectl -n longhorn-system get job "$BACKUP_JOB" -o json \
     | jq -e '((.status.succeeded // 0) >= 1)' >/dev/null
 }
 
 fresh_job_failed() {
-  kubectl -n longhorn-system get job "$BACKUP_JOB" -o json 2>/dev/null \
+  kubectl -n longhorn-system get job "$BACKUP_JOB" -o json \
     | jq -e 'any(.status.conditions[]?; .type == "Failed" and .status == "True")' >/dev/null
 }
 
@@ -552,7 +588,7 @@ fresh_backup_error() {
 backupvolumes_ok() {
   local missing
 
-  kubectl -n longhorn-system get backupvolumes.longhorn.io -o json > "$WORKDIR/backupvolumes.json"
+  kubectl -n longhorn-system get backupvolumes.longhorn.io -o json > "$WORKDIR/backupvolumes.json" || fail 'failed to query backupvolumes'
 
   missing="$(jq -r --slurpfile volumes "$WORKDIR/volumes.json" --arg window "$WINDOW_START" '
     ([ $volumes[0].items[].metadata.name ] - [ .items[] | .metadata.labels["backup-volume"] // empty ])
@@ -577,8 +613,8 @@ wait_for_backup() {
     if fresh_backup_error; then
       fail 'fresh Longhorn backup CR is in Error'
     fi
-    if [ $(( $(date +%s) - started_at )) -ge 900 ]; then
-      fail 'fresh Longhorn backup did not complete within 15 minutes'
+    if [ $(( $(date +%s) - started_at )) -ge "$LONGHORN_BACKUP_TIMEOUT" ]; then
+      fail 'fresh Longhorn backup did not complete within timeout'
     fi
     sleep 10
   done
@@ -591,7 +627,6 @@ wait_for_backup() {
   fi
 }
 
-[ "$(date +%H%M)" -le 0705 ] || fail 'refusing to start after 07:05'
 [ -r "$PASSFILE" ] || fail 'restic password file is not readable'
 [ -r "$WEBHOOKFILE" ] || fail 'discord webhook file is not readable'
 
@@ -607,7 +642,6 @@ verify_detach_coverage
 suspend_resources
 record_and_scale
 wait_for_detach
-sleep 60
 wait_for_backup
 
 restic -r "$REPO" --password-file "$PASSFILE" backup \
