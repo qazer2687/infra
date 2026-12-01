@@ -11,7 +11,7 @@
     services.nfs.server = {
       enable = true;
       exports = ''
-        /mnt/storage 100.64.0.0/10(rw,sync,no_subtree_check,no_root_squash) fd7a:115c:a1e0::/48(rw,sync,no_subtree_check,no_root_squash)
+        /mnt/storage 100.64.0.0/10(rw,sync,no_subtree_check,no_root_squash) fd7a:115c:a1e0::/48(rw,sync,no_subtree_check,no_root_squash) 10.42.0.0/16(rw,sync,no_subtree_check,no_root_squash,insecure)
       '';
     };
     services.nfs.settings.nfsd = {
