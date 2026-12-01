@@ -432,9 +432,9 @@ verify_detach_coverage() {
     | unique[]
   ' "$WORKDIR"/scaled-*.json > "$WORKDIR/scaled-pvcs.txt"
 
-jq -r --slurpfile volumes "$WORKDIR/volumes.json" '
+  jq -r --slurpfile volumes "$WORKDIR/volumes.json" '
     .items[]
-    | .as $pv
+    | . as $pv
     | select(any($volumes[0].items[]; .metadata.name == $pv.metadata.name))
     | $pv.spec.claimRef
     | select(. != null)
