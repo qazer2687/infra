@@ -51,7 +51,7 @@ in {
       after = ["mnt-storage.mount" "network-online.target" "tailscaled.service"];
       wants = ["network-online.target" "tailscaled.service"];
       requires = ["mnt-storage.mount"];
-      path = commonPath ++ [pkgs.kubectl pkgs.fluxcd];
+      path = commonPath ++ [pkgs.kubectl pkgs.fluxcd pkgs.util-linux];
       serviceConfig = {
         Type = "oneshot";
         User = "root";
