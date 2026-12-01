@@ -91,10 +91,17 @@ resolve_destination() {
 
 resolve_destination
 
+fail() {
+  FAILED_REASON="$1"
+  printf '%s\n' "$FAILED_REASON" > "$WORKDIR/reason"
+  printf 'ERROR: %s\n' "$FAILED_REASON" >&2
+  exit 1
+}
+
+trap 'rm -rf "$WORKDIR"' EXIT
+
 exec 9>/run/fern-restic.lock
 flock -n 9 || fail 'another backup/retention/check is running'
-
-DETACH_DEADLINE=$((SCALE_EPOCH + DETACH_TIMEOUT))
 
 notify() {
   local status="$1"
@@ -168,13 +175,6 @@ notify() {
     -H 'Content-Type: application/json' \
     -d "$payload" \
     "$(cat "$WEBHOOKFILE")" >/dev/null 2>&1 || true
-}
-
-fail() {
-  FAILED_REASON="$1"
-  printf '%s\n' "$FAILED_REASON" > "$WORKDIR/reason"
-  printf 'ERROR: %s\n' "$FAILED_REASON" >&2
-  exit 1
 }
 
 is_pod_done() {
@@ -252,7 +252,7 @@ pods_gone() {
     [ -n "$uid" ] || continue
     is_pod_done "$uid" && continue
 
-    json="$(kubectl -n "$ns" get pod "$name" -o json 2>/dev/null)" || fail "failed to query pod $ns/$name"
+    json="$(kubectl -n "$ns" get pod "$name" --ignore-not-found=true -o json 2>/dev/null)" || fail "failed to query pod $ns/$name"
     [ -z "$json" ] && continue
 
     current_uid="$(printf '%s' "$json" | jq -r '.metadata.uid // ""')"
@@ -531,6 +531,7 @@ record_and_scale() {
   : > "$WORKDIR/pods.tsv"
   : > "$WORKDIR/pod-done.tsv"
   SCALE_EPOCH="$(date +%s)"
+  DETACH_DEADLINE=$((SCALE_EPOCH + DETACH_TIMEOUT))
 
   while IFS=$'\t' read -r ns name uid; do
     printf '%s\t%s\t%s\n' "$ns" "$name" "$uid" >> "$WORKDIR/pods.tsv"
