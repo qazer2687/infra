@@ -37,7 +37,12 @@
     home.shellAliases = {
       "check" = ''nix-shell -p alejandra -p deadnix -p statix --command "alejandra -q . && deadnix -e && statix fix"'';
       "rebuild" = "nh os switch github:qazer2687/dotfiles -H $(hostname) -- --refresh --option eval-cache false";
-      "reboot" = ''kubectl drain fern --ignore-daemonsets --delete-emptydir-data --force --disable-eviction --timeout=120s && sudo reboot'';
+      # Dropped the drain-based reboot: drain leaves the node cordoned across
+      # reboots (cluster stuck Pending until manual uncordon) and its 120s
+      # timeout is shorter than the 300s Postgres grace periods. Plain
+      # `reboot`/`poweroff` is safe here: systemd syncs, SIGTERMs containers
+      # (90s window), then SIGKILLs; k3s/Longhorn/Postgres are crash-tolerant.
+      # "reboot" = ''kubectl drain fern --ignore-daemonsets --delete-emptydir-data --force --disable-eviction --timeout=120s && sudo reboot'';
     };
   };
 }
