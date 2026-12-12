@@ -20,6 +20,7 @@ BACKUP_DURATION_SECONDS=''
 BACKUP_ADDED_BYTES=''
 BACKUP_FILES_SUMMARY=''
 DESTINATION=''
+STATUS_FILE='/mnt/storage/data/.backup-status.json'
 
 TOTAL_TIMEOUT=${TOTAL_TIMEOUT:-10800}
 DETACH_TIMEOUT=${DETACH_TIMEOUT:-600}
@@ -379,6 +380,57 @@ cleanup_stale_snapshot_tickets() {
   done < "$WORKDIR/stale-tickets.tsv"
 }
 
+write_status_running() {
+  local tmp="${STATUS_FILE}.$$"
+
+  if jq -n \
+    --arg run_id "$RUN_ID" \
+    --arg window_start "$WINDOW_START" \
+    '{run_id: $run_id, status: "running", reason: "", window_start: $window_start, finished_at: ""}' > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$STATUS_FILE"
+  else
+    rm -f "$tmp"
+  fi
+}
+
+write_status_file() {
+  local rc="$1" reason="$2"
+  local status='failure' finished duration tmp
+
+  [ "$rc" -eq 0 ] && status='success'
+  finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  duration="$(( $(date +%s) - WINDOW_EPOCH ))"
+  tmp="${STATUS_FILE}.$$"
+
+  if jq -n \
+    --arg run_id "$RUN_ID" \
+    --arg status "$status" \
+    --arg reason "$reason" \
+    --arg window_start "$WINDOW_START" \
+    --arg finished_at "$finished" \
+    --argjson duration_seconds "$duration" \
+    --arg scanned_bytes "$BACKUP_SIZE_BYTES" \
+    --arg added_bytes "$BACKUP_ADDED_BYTES" \
+    --arg files_summary "$BACKUP_FILES_SUMMARY" \
+    --arg destination "$DESTINATION" \
+    '{
+      run_id: $run_id,
+      status: $status,
+      reason: $reason,
+      window_start: $window_start,
+      finished_at: $finished_at,
+      duration_seconds: $duration_seconds,
+      scanned_bytes: $scanned_bytes,
+      added_bytes: $added_bytes,
+      files_summary: $files_summary,
+      destination: $destination
+    }' > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$STATUS_FILE"
+  else
+    rm -f "$tmp"
+  fi
+}
+
 cleanup() {
   local rc="$?"
   local reason
@@ -403,6 +455,8 @@ cleanup() {
     [ -n "$CLEANUP_REASON" ] && reason="${reason}; ${CLEANUP_REASON}"
     notify 'failure' "$reason"
   fi
+
+  write_status_file "$rc" "${reason:-}"
 
   rm -rf "$WORKDIR"
   exit "$rc"
@@ -632,6 +686,7 @@ wait_for_backup() {
 [ -r "$WEBHOOKFILE" ] || fail 'discord webhook file is not readable'
 
 notify 'start' 'backup window started'
+write_status_running
 
 ssh -o BatchMode=yes -o ConnectTimeout=10 alex@100.89.124.24 true >/dev/null \
   || fail 'root Tailscale SSH to sage failed'

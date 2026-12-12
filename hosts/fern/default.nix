@@ -131,6 +131,9 @@
     tailscale.enable = true;
     nfs.enable = true;
 
+    # Dashboard
+    glance-api.enable = true;
+
     # Security
     firewall.enable = true;
     chrony.enable = true;

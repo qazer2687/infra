@@ -27,6 +27,8 @@
           5269
           # qBittorrent
           6881
+          # Glance status API (fern-status-api)
+          8787
           # Netbird
           33073
           10000
