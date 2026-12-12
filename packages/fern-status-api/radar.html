@@ -4,11 +4,13 @@
     display: flex;
     gap: 12px;
     padding: 12px;
-    height: calc(100vh - 120px);
+    /* Served standalone (/radar) inside an iframe that fills the Glance
+       widget — no page chrome to subtract, no widget border of our own. */
+    height: 100vh;
     min-height: 380px;
     background: var(--base00, #181818);
-    border: 1px solid var(--base02, #383838);
-    border-radius: 10px;
+    border: none;
+    border-radius: 0;
     overflow: hidden;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     user-select: none;

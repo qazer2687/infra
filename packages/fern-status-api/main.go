@@ -8,7 +8,8 @@
 //	/alerts            cluster health: Flux, pods, Longhorn, node, backup
 //	/backups           last fern-backup run, schedule, retention/check status
 //	/aircraft          ADS-B aircraft with bearing/distance from the receiver
-//	/extension/radar   Glance extension widget (touch compass rose)
+//	/radar             standalone ADS-B radar page (touch compass rose)
+//	/extension/radar   Glance extension widget embedding /radar in an iframe
 //
 // Runs as a root systemd service on the host: reads /proc, /sys hwmon, the
 // k3s kubeconfig (via kubectl, which must be in PATH) and the backup status
@@ -27,6 +28,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +42,9 @@ import (
 
 //go:embed radar.html
 var radarHTML string
+
+//go:embed radar-page.html
+var radarPageHTML string
 
 type config struct {
 	addr       string
@@ -1267,8 +1272,9 @@ func (s *server) handleAircraft(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *server) handleRadarExtension(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+// radarCfg resolves the shared radar query parameters. api "" means
+// same-origin (the standalone page fetches /aircraft relatively).
+func (s *server) radarCfg(q url.Values) map[string]any {
 	azimuth := s.cfg.azimuth
 	if v := q.Get("azimuth"); v != "" {
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
@@ -1285,19 +1291,73 @@ func (s *server) handleRadarExtension(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("api"); v != "" {
 		apiBase = strings.TrimRight(v, "/")
 	}
-
-	cfgJSON, err := json.Marshal(map[string]any{
+	return map[string]any{
 		"azimuth": azimuth,
 		"api":     apiBase,
 		"rangeNm": rangeNm,
 		"pollMs":  2000,
-	})
+	}
+}
+
+func radarConfigScript(cfg map[string]any) (string, error) {
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return "", err
+	}
+	return "window.RADAR_CONFIG = " + string(b) + ";", nil
+}
+
+// handleRadarPage serves the standalone radar document. The Glance widget
+// embeds it in an iframe: Glance injects widget HTML via innerHTML, so
+// inline <script> in an extension widget would never execute — an iframe
+// document runs its own scripts.
+func (s *server) handleRadarPage(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	cfg := s.radarCfg(q)
+	// Same-origin by default: the page is served from this API's host.
+	if q.Get("api") == "" {
+		cfg["api"] = ""
+	}
+
+	script, err := radarConfigScript(cfg)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	body := strings.Replace(radarHTML, "/*RADAR_CONFIG*/", script, 1)
+	page := strings.Replace(radarPageHTML, "/*RADAR_BODY*/", body, 1)
 
-	body := strings.Replace(radarHTML, "/*RADAR_CONFIG*/", "window.RADAR_CONFIG = "+string(cfgJSON)+";", 1)
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, page)
+}
+
+// handleRadarExtension returns the Glance extension widget: a frameless
+// iframe filling the widget, with the page chrome subtracted from 100vh.
+// The chrome offset is tunable via the `chrome` query parameter (px).
+func (s *server) handleRadarExtension(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	cfg := s.radarCfg(q)
+
+	chrome := 120
+	if v := q.Get("chrome"); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 0 {
+			chrome = int(f)
+		}
+	}
+
+	src := fmt.Sprintf("%s/radar?azimuth=%s&range=%s",
+		cfg["api"],
+		url.QueryEscape(fmt.Sprintf("%v", cfg["azimuth"])),
+		url.QueryEscape(fmt.Sprintf("%v", cfg["rangeNm"])),
+	)
+
+	body := fmt.Sprintf(
+		`<iframe src="%s" title="ADS-B radar" loading="eager" style="display:block;width:100%%;height:calc(100vh - %dpx);min-height:380px;border:0;"></iframe>`,
+		src, chrome,
+	)
 
 	h := w.Header()
 	h.Set("Widget-Title", "ADS-B Radar")
@@ -1318,6 +1378,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /alerts", s.handleAlerts)
 	mux.HandleFunc("GET /backups", s.handleBackups)
 	mux.HandleFunc("GET /aircraft", s.handleAircraft)
+	mux.HandleFunc("GET /radar", s.handleRadarPage)
 	mux.HandleFunc("GET /extension/radar", s.handleRadarExtension)
 	return cors(logging(mux))
 }
