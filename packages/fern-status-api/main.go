@@ -208,6 +208,24 @@ func truncate(s string, n int) string {
 	return s[:n-1] + "…"
 }
 
+// parseSystemdTime accepts either raw microseconds (epoch) or the
+// human-readable format systemctl show uses for time properties.
+func parseSystemdTime(v string) (time.Time, error) {
+	if us, err := strconv.ParseInt(v, 10, 64); err == nil && us > 0 {
+		return time.UnixMicro(us), nil
+	}
+	for _, layout := range []string{
+		"Mon 2006-01-02 15:04:05 MST",
+		"2006-01-02 15:04:05 MST",
+		time.RFC3339,
+	} {
+		if t, err := time.ParseInLocation(layout, v, time.Local); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("unparseable time %q", v)
+}
+
 var arrows8 = [8]string{"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"}
 
 func arrowFor(bearingDeg float64) string {
@@ -569,6 +587,12 @@ type podList struct {
 						Reason string `json:"reason"`
 					} `json:"waiting"`
 				} `json:"state"`
+				LastState struct {
+					Terminated struct {
+						Reason     string `json:"reason"`
+						FinishedAt string `json:"finishedAt"`
+					} `json:"terminated"`
+				} `json:"lastState"`
 			} `json:"containerStatuses"`
 		} `json:"status"`
 	} `json:"items"`
@@ -677,8 +701,16 @@ func (cfg *config) collectAlerts(ctx context.Context) []alertItem {
 					if cs.State.Waiting.Reason != "" && badWaitingReasons[cs.State.Waiting.Reason] {
 						add("error", "pods", ns+"/"+name, cs.State.Waiting.Reason)
 					}
-					if cs.RestartCount >= 10 {
-						add("warn", "pods", ns+"/"+name, fmt.Sprintf("%d restarts", cs.RestartCount))
+					// Only surface restarts that happened recently — restartCount
+					// is a lifetime counter and would alert forever.
+					if cs.RestartCount >= 5 && cs.LastState.Terminated.FinishedAt != "" {
+						if ts, err := time.Parse(time.RFC3339, cs.LastState.Terminated.FinishedAt); err == nil && time.Since(ts) < 24*time.Hour {
+							reason := cs.LastState.Terminated.Reason
+							if reason == "" {
+								reason = "unknown"
+							}
+							add("warn", "pods", ns+"/"+name, fmt.Sprintf("%d restarts, last %s ago (%s)", cs.RestartCount, humanDuration(time.Since(ts)), reason))
+						}
 					}
 				}
 			}
@@ -1057,9 +1089,8 @@ func (s *server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		if raw, err := sh(ctx, "systemctl", "show", "fern-backup.timer", "-p", "NextElapseUSecRealtime"); err == nil {
 			for _, line := range strings.Split(string(raw), "\n") {
 				if v, ok := strings.CutPrefix(line, "NextElapseUSecRealtime="); ok {
-					if us, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && us > 0 {
-						next := time.UnixMicro(us)
-						resp["next_run"] = next.UTC().Format("Jan 02 15:04")
+					if next, err := parseSystemdTime(strings.TrimSpace(v)); err == nil && time.Now().Before(next) {
+						resp["next_run"] = next.Local().Format("Jan 02 15:04")
 						resp["next_in"] = "in " + humanDuration(time.Until(next))
 					}
 				}
