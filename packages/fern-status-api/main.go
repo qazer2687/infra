@@ -1334,17 +1334,18 @@ func (s *server) handleRadarPage(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, page)
 }
 
-// handleRadarExtension returns the Glance extension widget: a frameless
-// iframe filling the widget, with the page chrome subtracted from 100vh.
-// The chrome offset is tunable via the `chrome` query parameter (px).
+// handleRadarExtension returns the Glance extension widget: the radar page
+// in an iframe sized to its content (compass + stats). Not frameless — the
+// widget gets the standard Glance box (header, background, border) like the
+// other widgets. Height is tunable via the `height` query parameter (px).
 func (s *server) handleRadarExtension(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	cfg := s.radarCfg(q)
 
-	chrome := 120
-	if v := q.Get("chrome"); v != "" {
-		if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 0 {
-			chrome = int(f)
+	height := 330
+	if v := q.Get("height"); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 100 {
+			height = int(f)
 		}
 	}
 
@@ -1355,14 +1356,13 @@ func (s *server) handleRadarExtension(w http.ResponseWriter, r *http.Request) {
 	)
 
 	body := fmt.Sprintf(
-		`<iframe src="%s" title="ADS-B radar" loading="eager" style="display:block;width:100%%;height:calc(100vh - %dpx);min-height:380px;border:0;"></iframe>`,
-		src, chrome,
+		`<iframe src="%s" title="ADS-B radar" loading="eager" style="display:block;width:100%%;height:%dpx;border:0;background:transparent;"></iframe>`,
+		src, height,
 	)
 
 	h := w.Header()
 	h.Set("Widget-Title", "ADS-B Radar")
 	h.Set("Widget-Content-Type", "html")
-	h.Set("Widget-Content-Frameless", "true")
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)

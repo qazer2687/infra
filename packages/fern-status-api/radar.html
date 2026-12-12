@@ -2,210 +2,75 @@
   #rdt-root, #rdt-root * { box-sizing: border-box; margin: 0; padding: 0; }
   #rdt-root {
     display: flex;
-    gap: 12px;
-    padding: 12px;
-    /* Served standalone (/radar) inside an iframe that fills the Glance
-       widget — no page chrome to subtract, no widget border of our own. */
-    height: 100vh;
-    min-height: 380px;
-    background: var(--base00, #181818);
-    border: none;
-    border-radius: 0;
-    overflow: hidden;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 6px;
+    background: transparent;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     user-select: none;
     -webkit-user-select: none;
   }
-  #rdt-wrap { position: relative; flex: 1; min-width: 0; }
   #rdt-cv {
-    position: absolute;
-    inset: 0;
     width: 100%;
-    height: 100%;
-    touch-action: none;
-    cursor: crosshair;
+    aspect-ratio: 1 / 1;
+    display: block;
   }
-  #rdt-side {
-    width: 290px;
-    flex: none;
+  #rdt-stats {
+    width: 100%;
+    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  }
+  #rdt-ac {
     display: flex;
-    flex-direction: column;
+    align-items: baseline;
     gap: 8px;
-    min-height: 0;
-  }
-  #rdt-sidehead { display: flex; align-items: baseline; gap: 8px; }
-  #rdt-title {
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    font-size: 13px;
-    color: var(--base05, #d8d8d8);
-  }
-  #rdt-count {
-    font-size: 11px;
-    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
-    color: var(--base03, #585858);
-  }
-  #rdt-reset {
-    margin-left: auto;
-    font-size: 11px;
-    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
-    background: var(--base01, #282828);
-    color: var(--base0D, #7cafc2);
-    border: 1px solid var(--base02, #383838);
-    border-radius: 6px;
-    padding: 4px 10px;
-    cursor: pointer;
-  }
-  #rdt-reset:active { background: var(--base02, #383838); }
-  #rdt-ranges { display: flex; gap: 6px; }
-  .rdt-rbtn {
-    flex: 1;
-    font-size: 11px;
-    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
-    background: transparent;
-    color: var(--base04, #b8b8b8);
-    border: 1px solid var(--base02, #383838);
-    border-radius: 6px;
-    padding: 4px 0;
-    cursor: pointer;
-  }
-  .rdt-rbtn.on {
-    background: var(--base0D, #7cafc2);
-    border-color: var(--base0D, #7cafc2);
-    color: var(--base00, #181818);
-    font-weight: 700;
-  }
-  #rdt-list {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    border-top: 1px solid var(--base02, #383838);
-    scrollbar-width: none;
-  }
-  #rdt-list::-webkit-scrollbar { display: none; }
-  .rdt-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 8px;
-    cursor: pointer;
-    border-left: 3px solid transparent;
-  }
-  .rdt-row:hover { background: var(--base01, #282828); }
-  .rdt-row.sel {
-    background: var(--base01, #282828);
-    border-left-color: var(--base0D, #7cafc2);
-  }
-  .rdt-arrow {
-    width: 16px;
-    flex: none;
-    text-align: center;
-    font-size: 13px;
-    color: var(--base0D, #7cafc2);
-  }
-  .rdt-cs {
-    flex: 1;
-    min-width: 0;
-    font-size: 12px;
-    font-weight: 600;
-    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
-    color: var(--base05, #d8d8d8);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .rdt-meta {
-    flex: none;
-    font-size: 11px;
-    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
-    color: var(--base04, #b8b8b8);
-    white-space: nowrap;
-  }
-  #rdt-empty {
-    padding: 18px 8px;
-    text-align: center;
-    font-size: 12px;
-    color: var(--base03, #585858);
-  }
-  #rdt-card {
-    position: absolute;
-    left: 12px;
-    bottom: 12px;
-    width: 252px;
-    background: var(--base01, #282828);
-    border: 1px solid var(--base03, #585858);
-    border-radius: 8px;
-    padding: 10px 12px;
-    z-index: 5;
-  }
-  #rdt-card.hidden { display: none; }
-  #rdt-card-x {
-    position: absolute;
-    top: 4px;
-    right: 6px;
-    background: none;
-    border: none;
-    color: var(--base03, #585858);
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 4px;
-  }
-  #rdt-card-title {
-    font-size: 14px;
-    font-weight: 700;
-    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
-    color: var(--base0A, #f7ca88);
     margin-bottom: 6px;
-    padding-right: 18px;
+    min-height: 17px;
+  }
+  #rdt-cs {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--base06, #e8e8e8);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  #rdt-card-grid {
+  #rdt-type {
+    font-size: 11px;
+    color: var(--base04, #b8b8b8);
+    white-space: nowrap;
+  }
+  #rdt-msg {
+    font-size: 12px;
+    color: var(--base03, #585858);
+    min-height: 17px;
+    margin-bottom: 6px;
+  }
+  #rdt-msg.bad { color: var(--base08, #ab4642); font-weight: 700; }
+  #rdt-grid {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 2px 10px;
+    grid-template-columns: auto 1fr auto 1fr;
+    gap: 2px 8px;
     font-size: 11px;
-    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
   }
-  #rdt-card-grid .k { color: var(--base03, #585858); }
-  #rdt-card-grid .v { color: var(--base05, #d8d8d8); text-align: right; }
-  #rdt-card-links { display: flex; gap: 8px; margin-top: 8px; }
-  #rdt-card-links a {
-    flex: 1;
-    text-align: center;
-    background: var(--base02, #383838);
-    color: var(--base0D, #7cafc2);
-    text-decoration: none;
-    padding: 5px 0;
-    border-radius: 5px;
-    font-size: 11px;
-    font-weight: 600;
-  }
+  #rdt-grid .k { color: var(--base03, #585858); }
+  #rdt-grid .v { color: var(--base05, #d8d8d8); text-align: right; }
 </style>
 
 <div id="rdt-root">
-  <div id="rdt-wrap">
-    <canvas id="rdt-cv"></canvas>
-    <div id="rdt-card" class="hidden">
-      <button id="rdt-card-x" type="button" aria-label="close">&times;</button>
-      <div id="rdt-card-title"></div>
-      <div id="rdt-card-grid"></div>
-      <div id="rdt-card-links">
-        <a id="rdt-link-fr24" href="#" target="_blank" rel="noopener noreferrer">Flightradar24</a>
-        <a id="rdt-link-fa" href="#" target="_blank" rel="noopener noreferrer">FlightAware</a>
-      </div>
+  <canvas id="rdt-cv"></canvas>
+  <div id="rdt-stats">
+    <div id="rdt-ac">
+      <span id="rdt-cs"></span>
+      <span id="rdt-type"></span>
     </div>
-  </div>
-  <div id="rdt-side">
-    <div id="rdt-sidehead">
-      <span id="rdt-title">ADS-B RADAR</span>
-      <span id="rdt-count"></span>
-      <button id="rdt-reset" type="button"></button>
+    <div id="rdt-msg"></div>
+    <div id="rdt-grid">
+      <span class="k">ALT</span><span class="v" id="rdt-alt">&mdash;</span>
+      <span class="k">DIST</span><span class="v" id="rdt-dist">&mdash;</span>
+      <span class="k">BRG</span><span class="v" id="rdt-brg">&mdash;</span>
+      <span class="k">GS</span><span class="v" id="rdt-gs">&mdash;</span>
     </div>
-    <div id="rdt-ranges"></div>
-    <div id="rdt-list"></div>
   </div>
 </div>
 
@@ -218,41 +83,26 @@
   var API = String(CFG.api || '').replace(/\/+$/, '');
   var BASE_AZ = Number(CFG.azimuth);
   if (!isFinite(BASE_AZ)) BASE_AZ = 207;
-  var RANGE_OPTS = [50, 100, 150, 250];
   var rangeNm = Number(CFG.rangeNm);
   if (!isFinite(rangeNm) || rangeNm <= 0) rangeNm = 150;
-  if (RANGE_OPTS.indexOf(rangeNm) < 0) RANGE_OPTS.push(rangeNm);
-  var POLL_MS = Number(CFG.pollMs) > 0 ? Number(CFG.pollMs) : 2000;
+  var POLL_MS = Number(CFG.pollMs) > 0 ? Number(CFG.pollMs) : 1000;
 
-  var userPan = 0;          // extra heading offset from dragging
   var aircraft = [];
-  var selectedHex = null;
   var signal = true;
   var errText = '';
   var lastGood = 0;
-  var hitboxes = [];        // [{hex,x,y}] from last draw
 
-  var root = document.getElementById('rdt-root');
-  var wrap = document.getElementById('rdt-wrap');
   var cv = document.getElementById('rdt-cv');
   var ctx = cv.getContext('2d');
-  var listEl = document.getElementById('rdt-list');
-  var countEl = document.getElementById('rdt-count');
-  var resetBtn = document.getElementById('rdt-reset');
-  var rangesEl = document.getElementById('rdt-ranges');
-  var cardEl = document.getElementById('rdt-card');
-  var cardTitle = document.getElementById('rdt-card-title');
-  var cardGrid = document.getElementById('rdt-card-grid');
-  var linkFr24 = document.getElementById('rdt-link-fr24');
-  var linkFa = document.getElementById('rdt-link-fa');
+  var csEl = document.getElementById('rdt-cs');
+  var typeEl = document.getElementById('rdt-type');
+  var msgEl = document.getElementById('rdt-msg');
+  var altEl = document.getElementById('rdt-alt');
+  var distEl = document.getElementById('rdt-dist');
+  var brgEl = document.getElementById('rdt-brg');
+  var gsEl = document.getElementById('rdt-gs');
 
   var MONO = 'ui-monospace, "Cascadia Mono", Menlo, monospace';
-
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
 
   function norm360(d) { return ((d % 360) + 360) % 360; }
 
@@ -264,61 +114,49 @@
       return x || f;
     }
     return {
-      b00: v('--base00', '#181818'), b01: v('--base01', '#282828'),
-      b02: v('--base02', '#383838'), b03: v('--base03', '#585858'),
-      b04: v('--base04', '#b8b8b8'), b05: v('--base05', '#d8d8d8'),
-      b08: v('--base08', '#ab4642'), b09: v('--base09', '#dc9656'),
-      b0A: v('--base0A', '#f7ca88'), b0B: v('--base0B', '#a1b56c'),
-      b0D: v('--base0D', '#7cafc2'), b0E: v('--base0E', '#ba8baf')
+      b00: v('--base00', '#181818'), b02: v('--base02', '#383838'),
+      b03: v('--base03', '#585858'), b04: v('--base04', '#b8b8b8'),
+      b05: v('--base05', '#d8d8d8'), b06: v('--base06', '#e8e8e8'),
+      b08: v('--base08', '#ab4642'), b0D: v('--base0D', '#7cafc2')
     };
   }
 
-  function displayAz() { return norm360(BASE_AZ + userPan); }
-
-  // ---------------------------------------------------------------- drawing
-
   function fit() {
-    var r = wrap.getBoundingClientRect();
+    var w = cv.clientWidth;
+    if (w <= 0) return;
     var dpr = window.devicePixelRatio || 1;
-    var w = Math.max(60, Math.round(r.width));
-    var h = Math.max(60, Math.round(r.height));
     cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
+    cv.height = Math.round(w * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     draw();
   }
 
   function draw() {
-    var w = cv.clientWidth, h = cv.clientHeight;
-    if (w <= 0 || h <= 0) return;
+    var w = cv.clientWidth;
+    if (w <= 0) return;
+    var h = cv.clientHeight || w;
     var pal = readPal();
-    var dAz = displayAz();
     var cx = w / 2, cy = h / 2;
-    var R = Math.min(w, h) / 2 - 26;
-    if (R < 40) return;
+    var R = Math.min(w, h) / 2 - 22;
+    if (R < 30) return;
 
     ctx.clearRect(0, 0, w, h);
 
     // range rings
     ctx.lineWidth = 1;
     ctx.strokeStyle = pal.b02;
-    ctx.fillStyle = pal.b03;
-    ctx.font = '9px ' + MONO;
-    ctx.textAlign = 'left';
     for (var i = 1; i <= 4; i++) {
-      var rr = R * i / 4;
       ctx.beginPath();
-      ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R * i / 4, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillText(Math.round(rangeNm * i / 4) + 'nm', cx + rr - 30, cy - 4);
     }
 
-    // compass ticks + cardinals
+    // compass ticks + cardinals (screen-up = BASE_AZ)
     var card = ['N', 'E', 'S', 'W'];
     for (var b = 0; b < 360; b += 10) {
-      var th = (b - dAz) * Math.PI / 180;
+      var th = (b - BASE_AZ) * Math.PI / 180;
       var major = b % 30 === 0;
-      var len = major ? 9 : 5;
+      var len = major ? 8 : 4;
       var sx = Math.sin(th), sy = -Math.cos(th);
       ctx.strokeStyle = major ? pal.b04 : pal.b03;
       ctx.beginPath();
@@ -327,264 +165,104 @@
       ctx.stroke();
       if (b % 90 === 0) {
         ctx.fillStyle = b === 0 ? pal.b05 : pal.b04;
-        ctx.font = '700 12px ' + MONO;
+        ctx.font = '700 11px ' + MONO;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(card[b / 90], cx + sx * (R + 13), cy + sy * (R + 13));
+        ctx.fillText(card[b / 90], cx + sx * (R + 12), cy + sy * (R + 12));
       }
     }
     ctx.textBaseline = 'alphabetic';
 
     // QTH marker
-    ctx.strokeStyle = pal.b05;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = pal.b03;
     ctx.beginPath();
-    ctx.moveTo(cx - 5, cy); ctx.lineTo(cx + 5, cy);
-    ctx.moveTo(cx, cy - 5); ctx.lineTo(cx, cy + 5);
+    ctx.moveTo(cx - 4, cy); ctx.lineTo(cx + 4, cy);
+    ctx.moveTo(cx, cy - 4); ctx.lineTo(cx, cy + 4);
     ctx.stroke();
-    ctx.fillStyle = pal.b03;
-    ctx.font = '9px ' + MONO;
-    ctx.textAlign = 'center';
-    ctx.fillText('QTH', cx, cy + 16);
 
-    // aircraft
-    hitboxes = [];
-    if (signal) {
-      for (var j = 0; j < aircraft.length; j++) {
-        var ac = aircraft[j];
-        var brg = Number(ac.brg_deg);
-        if (!isFinite(brg)) continue;
-        var aTh = (brg - dAz) * Math.PI / 180;
-        var dist = Number(ac.dist_nm);
-        if (!isFinite(dist)) continue;
-        var rr2 = Math.min(dist / rangeNm, 1.02) * R;
-        var x = cx + Math.sin(aTh) * rr2;
-        var y = cy - Math.cos(aTh) * rr2;
-        hitboxes.push({ hex: ac.hex, x: x, y: y });
+    if (!signal) return;
 
-        var trk = parseFloat(ac.track);
-        var hdg = (isFinite(trk) ? trk : brg) - dAz;
-        var hRad = hdg * Math.PI / 180;
-        var sel = ac.hex === selectedHex;
-        var col = sel ? pal.b0A : pal.b0D;
+    // aircraft: filled dots; the closest one is locked (blue + label)
+    var nearest = null, nearestD = Infinity;
+    for (var j = 0; j < aircraft.length; j++) {
+      var ac = aircraft[j];
+      var brg = Number(ac.brg_deg);
+      var dist = Number(ac.dist_nm);
+      if (!isFinite(brg) || !isFinite(dist)) continue;
+      if (dist < nearestD) { nearestD = dist; nearest = ac; }
+    }
 
-        // speed vector
-        var gs = parseFloat(ac.gs);
-        if (isFinite(gs) && gs > 15) {
-          var vlen = Math.max(4, Math.min(4 + gs * 0.05, 18));
-          ctx.strokeStyle = col;
-          ctx.globalAlpha = 0.75;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + Math.sin(hRad) * vlen, y - Math.cos(hRad) * vlen);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
+    for (var k = 0; k < aircraft.length; k++) {
+      var a = aircraft[k];
+      var brg2 = Number(a.brg_deg);
+      var dst = Number(a.dist_nm);
+      if (!isFinite(brg2) || !isFinite(dst)) continue;
+      var aTh = (brg2 - BASE_AZ) * Math.PI / 180;
+      var rr = Math.min(dst / rangeNm, 1) * R;
+      var x = cx + Math.sin(aTh) * rr;
+      var y = cy - Math.cos(aTh) * rr;
+      var isNearest = nearest && a.hex === nearest.hex;
 
-        // triangle blip
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(hRad);
+      if (isNearest) {
+        ctx.strokeStyle = pal.b0D;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(0, -7);
-        ctx.lineTo(5, 5);
-        ctx.lineTo(0, 2.5);
-        ctx.lineTo(-5, 5);
-        ctx.closePath();
-        ctx.fillStyle = col;
+        ctx.arc(x, y, 9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = pal.b0D;
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
-
-        if (sel) {
-          ctx.strokeStyle = pal.b0A;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(x, y, 11, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        ctx.fillStyle = sel ? pal.b0A : pal.b05;
-        ctx.font = '10px ' + MONO;
+        ctx.fillStyle = pal.b06;
+        ctx.font = '700 10px ' + MONO;
         ctx.textAlign = 'left';
-        ctx.fillText(ac.cs, x + 9, y + 4);
+        ctx.fillText(String(a.cs || a.hex), x + 12, y + 4);
+      } else {
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = pal.b03;
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
       }
     }
+  }
 
-    // HUD
-    ctx.fillStyle = pal.b04;
-    ctx.font = '11px ' + MONO;
-    ctx.textAlign = 'left';
-    ctx.fillText(
-      'HDG ' + String(Math.round(dAz)).padStart(3, '0') + '\u00B0  RNG ' + rangeNm + 'NM' +
-      (signal ? '  ' + aircraft.length + ' AC' : ''),
-      10, 16
-    );
-
-    // no signal
+  function renderStats() {
     if (!signal) {
-      ctx.fillStyle = pal.b08;
-      ctx.font = '700 22px ' + MONO;
-      ctx.textAlign = 'center';
-      ctx.fillText('NO SIGNAL', cx, cy - 8);
-      ctx.fillStyle = pal.b03;
-      ctx.font = '10px ' + MONO;
-      ctx.fillText(errText || 'aircraft data unavailable', cx, cy + 12);
-    }
-  }
-
-  // ---------------------------------------------------------------- side list
-
-  function renderList() {
-    countEl.textContent = signal ? aircraft.length + ' AC' : 'NO SIGNAL';
-    resetBtn.textContent = 'HDG ' + String(Math.round(displayAz())).padStart(3, '0') + '\u00B0';
-
-    if (!signal) {
-      listEl.innerHTML = '<div id="rdt-empty">ultrafeeder unreachable</div>';
+      csEl.textContent = '';
+      typeEl.textContent = '';
+      msgEl.textContent = 'NO SIGNAL';
+      msgEl.className = 'bad';
+      altEl.textContent = distEl.textContent = brgEl.textContent = gsEl.textContent = '\u2014';
       return;
     }
-    if (!aircraft.length) {
-      listEl.innerHTML = '<div id="rdt-empty">no aircraft in range</div>';
+    msgEl.textContent = '';
+    msgEl.className = '';
+
+    var nearest = null, nearestD = Infinity;
+    for (var j = 0; j < aircraft.length; j++) {
+      var ac = aircraft[j];
+      var dist = Number(ac.dist_nm);
+      if (!isFinite(dist)) continue;
+      if (dist < nearestD) { nearestD = dist; nearest = ac; }
+    }
+
+    if (!nearest) {
+      csEl.textContent = '';
+      typeEl.textContent = '';
+      msgEl.textContent = 'no aircraft in range';
+      altEl.textContent = distEl.textContent = brgEl.textContent = gsEl.textContent = '\u2014';
       return;
     }
-    var html = '';
-    for (var i = 0; i < aircraft.length; i++) {
-      var ac = aircraft[i];
-      html += '<div class="rdt-row' + (ac.hex === selectedHex ? ' sel' : '') + '" data-hex="' + esc(ac.hex) + '">' +
-        '<span class="rdt-arrow">' + esc(ac.arrow) + '</span>' +
-        '<span class="rdt-cs">' + esc(ac.cs) + '</span>' +
-        '<span class="rdt-meta">' + esc(ac.alt) + ' &middot; ' + esc(ac.dist) + '</span>' +
-        '</div>';
-    }
-    listEl.innerHTML = html;
+
+    csEl.textContent = String(nearest.cs || nearest.hex || '');
+    typeEl.textContent = String(nearest.type || '') + (nearest.reg ? ' · ' + nearest.reg : '');
+    altEl.textContent = String(nearest.alt || '—');
+    distEl.textContent = String(nearest.dist || '—');
+    brgEl.textContent = String(nearest.brg || '—');
+    gsEl.textContent = String(nearest.gs || '—');
   }
-
-  listEl.addEventListener('click', function (e) {
-    var row = e.target.closest ? e.target.closest('.rdt-row') : null;
-    if (row) select(row.getAttribute('data-hex'));
-  });
-
-  // ---------------------------------------------------------------- detail card
-
-  function findAc(hex) {
-    for (var i = 0; i < aircraft.length; i++) {
-      if (aircraft[i].hex === hex) return aircraft[i];
-    }
-    return null;
-  }
-
-  function renderCard() {
-    var ac = selectedHex ? findAc(selectedHex) : null;
-    if (!ac) {
-      cardEl.classList.add('hidden');
-      return;
-    }
-    cardEl.classList.remove('hidden');
-    cardTitle.textContent = ac.cs + (ac.type ? '  \u00B7  ' + ac.type : '');
-    var rows = [
-      ['REG', ac.reg || '\u2014'],
-      ['ALT', ac.alt],
-      ['GS', ac.gs],
-      ['TRACK', ac.track],
-      ['BRG', ac.brg],
-      ['DIST', ac.dist],
-      ['SQK', ac.sqk || '\u2014'],
-      ['AGE', ac.age]
-    ];
-    var g = '';
-    for (var i = 0; i < rows.length; i++) {
-      g += '<span class="k">' + esc(rows[i][0]) + '</span><span class="v">' + esc(rows[i][1]) + '</span>';
-    }
-    cardGrid.innerHTML = g;
-
-    linkFr24.href = 'https://www.flightradar24.com/data/airplanes/' + encodeURIComponent(ac.hex);
-    var cs = String(ac.cs || '');
-    if (cs && cs !== ac.hex.toUpperCase() && /^[A-Z]{2,3}\d/.test(cs)) {
-      linkFa.href = 'https://www.flightaware.com/live/flight/' + encodeURIComponent(cs);
-      linkFa.textContent = 'FlightAware';
-    } else {
-      linkFa.href = 'https://globe.adsbexchange.com/?icao=' + encodeURIComponent(ac.hex);
-      linkFa.textContent = 'ADSB.exchange';
-    }
-  }
-
-  function select(hex) {
-    selectedHex = hex || null;
-    renderList();
-    renderCard();
-    draw();
-  }
-
-  document.getElementById('rdt-card-x').addEventListener('click', function () {
-    select(null);
-  });
-
-  // ---------------------------------------------------------------- controls
-
-  resetBtn.addEventListener('click', function () {
-    userPan = 0;
-    renderList();
-    draw();
-  });
-
-  function buildRangeButtons() {
-    var html = '';
-    for (var i = 0; i < RANGE_OPTS.length; i++) {
-      var r = RANGE_OPTS[i];
-      html += '<button type="button" class="rdt-rbtn' + (r === rangeNm ? ' on' : '') + '" data-range="' + r + '">' + r + '</button>';
-    }
-    rangesEl.innerHTML = html;
-  }
-
-  rangesEl.addEventListener('click', function (e) {
-    var btn = e.target.closest ? e.target.closest('.rdt-rbtn') : null;
-    if (!btn) return;
-    var r = Number(btn.getAttribute('data-range'));
-    if (!isFinite(r) || r <= 0 || r === rangeNm) return;
-    rangeNm = r;
-    buildRangeButtons();
-    poll();
-  });
-
-  // drag to pan heading, tap to select
-  var pd = null, moved = false;
-
-  cv.addEventListener('pointerdown', function (e) {
-    pd = { x: e.clientX, y: e.clientY, pan: userPan };
-    moved = false;
-    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    e.preventDefault();
-  });
-
-  cv.addEventListener('pointermove', function (e) {
-    if (!pd) return;
-    var dx = e.clientX - pd.x;
-    var dy = e.clientY - pd.y;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) moved = true;
-    if (moved) {
-      userPan = pd.pan - dx * 0.35;
-      resetBtn.textContent = 'HDG ' + String(Math.round(displayAz())).padStart(3, '0') + '\u00B0';
-      draw();
-    }
-  });
-
-  cv.addEventListener('pointerup', function (e) {
-    if (pd && !moved) {
-      var rect = cv.getBoundingClientRect();
-      var x = e.clientX - rect.left, y = e.clientY - rect.top;
-      var best = null, bestD = 22;
-      for (var i = 0; i < hitboxes.length; i++) {
-        var d = Math.sqrt(Math.pow(hitboxes[i].x - x, 2) + Math.pow(hitboxes[i].y - y, 2));
-        if (d < bestD) { bestD = d; best = hitboxes[i].hex; }
-      }
-      select(best);
-    }
-    pd = null;
-  });
-
-  cv.addEventListener('pointercancel', function () { pd = null; });
-
-  // ---------------------------------------------------------------- polling
 
   function poll() {
     fetch(API + '/aircraft?range=' + rangeNm + '&limit=60', { cache: 'no-store' })
@@ -597,30 +275,25 @@
         signal = true;
         errText = '';
         lastGood = Date.now();
-        if (selectedHex && !findAc(selectedHex)) selectedHex = null;
-        renderList();
-        renderCard();
+        renderStats();
         draw();
       })
       .catch(function (e) {
         errText = String((e && e.message) || e);
         if (Date.now() - lastGood > 8000) {
           signal = false;
-          renderList();
+          renderStats();
           draw();
         }
       });
   }
 
-  // ---------------------------------------------------------------- init
-
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(fit).observe(wrap);
+    new ResizeObserver(fit).observe(cv);
   } else {
     window.addEventListener('resize', fit);
   }
 
-  buildRangeButtons();
   fit();
   poll();
   setInterval(poll, POLL_MS);
