@@ -646,8 +646,14 @@ backupvolumes_ok() {
   kubectl -n longhorn-system get backupvolumes.longhorn.io -o json > "$WORKDIR/backupvolumes.json" || fail 'failed to query backupvolumes'
 
   missing="$(jq -r --slurpfile volumes "$WORKDIR/volumes.json" --arg window "$WINDOW_START" '
-    ([ $volumes[0].items[].metadata.name ] - [ .items[] | .metadata.labels["backup-volume"] // empty ])
-    + [ .items[] | select((.status.lastBackupAt // "") < $window) | .metadata.labels["backup-volume"] // empty ]
+    ($volumes[0].items | map(.metadata.name)) as $existing
+    | ($existing - [ .items[] | .metadata.labels["backup-volume"] // empty ])
+      + [ .items[]
+          | .metadata.labels["backup-volume"] as $vol
+          | select(($existing | index($vol)) != null)
+          | select((.status.lastBackupAt // "") < $window)
+          | $vol
+        ]
     | unique[]
   ' "$WORKDIR/backupvolumes.json")"
 
