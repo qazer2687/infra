@@ -25,9 +25,21 @@ in {
   config = lib.mkIf config.modules.backup.enable {
     environment.systemPackages = [pkgs.restic];
 
-    programs.ssh.knownHosts."100.89.124.24" = {
-      hostNames = ["100.89.124.24" "sage"];
-      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPQqFBndbZZESb/C/To0968aduEEoJgOMRS2Jr+TFQTI";
+    # Hetzner Storage Box (u753441) host keys, verified against Hetzner's
+    # published fingerprints (docs: Storage Box Overview, "SSH host keys").
+    programs.ssh.knownHosts."storagebox-23-ed25519" = {
+      hostNames = ["[u753441.your-storagebox.de]:23"];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICf9svRenC/PLKIL9nk6K/pxQgoiFC41wTNvoIncOxs";
+    };
+
+    programs.ssh.knownHosts."storagebox-23-ecdsa" = {
+      hostNames = ["[u753441.your-storagebox.de]:23"];
+      publicKey = "ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBAGK0po6usux4Qv2d8zKZN1dDvbWjxKkGsx7XwFdSUCnF19Q8psHEUWR7C/LtSQ5crU/g+tQVRBtSgoUcE8T+FWp5wBxKvWG2X9gD+s9/4zRmDeSJR77W6gSA/+hpOZoSE+4KgNdnbYSNtbZH/dN74EG7GLb/gcIpbUUzPNXpfKl7mQitw==";
+    };
+
+    programs.ssh.knownHosts."storagebox-23-rsa" = {
+      hostNames = ["[u753441.your-storagebox.de]:23"];
+      publicKey = "ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAQEA5EB5p/5Hp3hGW1oHok+PIOH9Pbn7cnUiGmUEBrCVjnAw+HrKyN8bYVV0dIGllswYXwkG/+bgiBlE6IVIBAq+JwVWu1Sss3KarHY3OvFJUXZoZyRRg/Gc/+LRCE7lyKpwWQ70dbelGRyyJFH36eNv6ySXoUYtGkwlU5IVaHPApOxe4LHPZa/qhSRbPo2hwoh0orCtgejRebNtW5nlx00DNFgsvn8Svz2cIYLxsPVzKgUxs8Zxsxgn+Q/UvR7uq4AbAhyBMLxv7DjJ1pc7PJocuTno2Rw9uMZi1gkjbnmiOh6TTXIEWbnroyIhwc8555uto9melEUmWNQ+C+PwAK+MPw==";
     };
 
     sops.secrets."restic-password" = {
@@ -41,6 +53,14 @@ in {
     sops.secrets."discord-webhook" = {
       sopsFile = ../../../../secrets/default.yaml;
       key = "alerts/discord-webhook";
+      owner = "root";
+      group = "root";
+      mode = "0400";
+    };
+
+    sops.secrets."storagebox-key" = {
+      sopsFile = ../../../../secrets/default.yaml;
+      key = "backup/storagebox-key";
       owner = "root";
       group = "root";
       mode = "0400";

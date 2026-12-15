@@ -3,9 +3,11 @@ set -euo pipefail
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 
-REPO='sftp:alex@100.89.124.24:/mnt/backups/fern/restic'
+REPO='sftp://u753441@u753441.your-storagebox.de:23/restic'
 PASSFILE='/run/secrets/restic-password'
+KEYFILE='/run/secrets/storagebox-key'
 WEBHOOKFILE='/run/secrets/discord-webhook'
+SFTP_OPTS=(-o "sftp.args=-i $KEYFILE -o BatchMode=yes -o ServerAliveInterval=60 -o ServerAliveCountMax=5")
 NAMESPACES=(apps media radio infra)
 WINDOW_START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 WINDOW_EPOCH="$(date -u +%s)"
@@ -689,15 +691,13 @@ wait_for_backup() {
 }
 
 [ -r "$PASSFILE" ] || fail 'restic password file is not readable'
+[ -r "$KEYFILE" ] || fail 'storagebox SSH key file is not readable'
 [ -r "$WEBHOOKFILE" ] || fail 'discord webhook file is not readable'
 
 notify 'start' 'backup window started'
 write_status_running
 
-ssh -o BatchMode=yes -o ConnectTimeout=10 alex@100.89.124.24 true >/dev/null \
-  || fail 'root Tailscale SSH to sage failed'
-
-restic -r "$REPO" --password-file "$PASSFILE" snapshots >/dev/null \
+restic -r "$REPO" --password-file "$PASSFILE" "${SFTP_OPTS[@]}" snapshots >/dev/null \
   || fail 'restic repository is not reachable'
 
 verify_detach_coverage
@@ -706,7 +706,7 @@ record_and_scale
 wait_for_detach
 wait_for_backup
 
-restic -r "$REPO" --password-file "$PASSFILE" backup \
+restic -r "$REPO" --password-file "$PASSFILE" "${SFTP_OPTS[@]}" backup \
   --json --quiet \
   --tag fern-daily \
   --tag "$(date -u +%Y%m%dT%H%M%SZ)" \
