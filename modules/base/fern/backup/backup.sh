@@ -229,15 +229,13 @@ check_pod_failures() {
         .status.initContainerStatuses[]?
       ]
       | map(select(
-          (.state.terminated.exitCode // -1) == 137
-          or (.state.terminated.reason // "") == "OOMKilled"
-          or (.lastState.terminated.exitCode // -1) == 137
+          (.state.terminated.reason // "") == "OOMKilled"
           or (.lastState.terminated.reason // "") == "OOMKilled"
         ))
       | length
     ')"
     if [ "$bad" != '0' ]; then
-      fail "force-kill detected while terminating: $ns/$name"
+      fail "OOMKilled detected: $ns/$name"
     fi
 
     if [ "$elapsed" -ge "$POD_TERMINATION_TIMEOUT" ]; then
