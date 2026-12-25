@@ -133,6 +133,10 @@
 
     # Dashboard
     glance-api.enable = true;
+    kiosk-stream = {
+      enable = true;
+      targetHost = "100.77.77.75";
+    };
 
     # Security
     firewall.enable = true;
