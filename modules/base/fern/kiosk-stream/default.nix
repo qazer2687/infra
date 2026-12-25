@@ -25,13 +25,13 @@ in
 
     fps = lib.mkOption {
       type = lib.types.int;
-      default = 15;
+      default = 60;
       description = "Capture framerate.";
     };
 
     bitrate = lib.mkOption {
       type = lib.types.str;
-      default = "4M";
+      default = "8M";
       description = "H.264 target bitrate.";
     };
 

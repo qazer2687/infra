@@ -25,10 +25,10 @@ arrives, fern drives the panel directly via the cage module and this whole rig i
 ```
 fern:  Xvfb :0 (1280x720x24)
          → ungoogled-chromium --kiosk  (https://glance.qazer.org)
-         → ffmpeg x11grab (-draw_mouse 0, 15 fps)
-         → libx264 ultrafast/zerolatency, 4M, yuv420p
+         → ffmpeg x11grab (-draw_mouse 0, 60 fps)
+         → libx264 ultrafast/zerolatency, 8M, yuv420p
          → MPEG-TS over UDP → 100.77.77.75:5000?pkt_size=1316
-lily:  udpsrc → tsdemux(video_0_0100) → h264parse → avdec_h264
+lily:  udpsrc → tsdemux(video_0_0100) → h264parse → v4l2h264dec (hardware)
          → videoconvert → kmssink (sync=false) → HDMI panel
 ```
 
@@ -43,8 +43,8 @@ modules.kiosk-stream = {
 };
 ```
 
-Options: `url` (default `https://glance.qazer.org`), `resolution` (`1280x720`), `fps` (`15`),
-`bitrate` (`4M`), `targetPort` (`5000`), `user` (`kiosk`). Three systemd services, all
+Options: `url` (default `https://glance.qazer.org`), `resolution` (`1280x720`), `fps` (`60`),
+`bitrate` (`8M`), `targetPort` (`5000`), `user` (`kiosk`). Three systemd services, all
 `Restart=always`: `xvfb-kiosk`, `kiosk-chromium`, `kiosk-stream`.
 
 **Rebuild workflow:** edit on sage → commit → push → deliver to fern via **git bundle** (fern's
@@ -63,10 +63,13 @@ byte-for-byte if the flash dies.
 dtparam=audio=off
 dtoverlay=vc4-kms-v3d,noaudio
 dtoverlay=disable-wifi
+gpu_mem_1024=64
 ```
 
 `vc4-kms-v3d` enables KMS (required for kmssink); **reboot after changing it** so `/dev/dri/card0`
-appears.
+appears. `gpu_mem_1024=64` is **required for the hardware video codec**: DietPi defaults to 16MB,
+which is too little for the VPU to run the codec service (the `bcm2835_mmal_vchiq` connection fails
+with status=-22 and no `/dev/video*` appears). 64MB is the minimum DietPi itself uses for the codec.
 
 ### Packages + timezone
 
@@ -75,7 +78,26 @@ apt install gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-go
 timedatectl set-timezone Europe/London
 ```
 
-`avdec_h264` comes from libav (software decode); the Pi 3B GPU OMX decoder is finicky on Debian 13.
+`v4l2h264dec` (the hardware decoder the receiver uses) comes from the `v4l2codecs` plugin in
+`gstreamer1.0-plugins-bad` (already in the list above). `gstreamer1.0-libav` provides `avdec_h264`
+as a software fallback.
+
+### Hardware codec enablement (required for `v4l2h264dec`)
+
+The Pi 3B's hardware H.264 decode runs on the VideoCore VPU via the `bcm2835-codec` V4L2 M2M driver.
+DietPi **blacklists it by default** and caps the VPU at 16MB, so both must be fixed (see the
+`gpu_mem_1024=64` note under boot config):
+
+1. Remove the codec blacklist: `rm -f /etc/modprobe.d/dietpi-disable_rpi_codec.conf`
+2. Ensure `gpu_mem_1024=64` in `/boot/firmware/config.txt`.
+3. Auto-load the module at boot — create `/etc/modules-load.d/bcm2835-codec.conf`:
+
+```
+bcm2835_codec
+```
+
+4. Reboot, then confirm `/dev/video10` (and siblings) exist and `gst-inspect-1.0 v4l2h264dec`
+   reports the element is registered.
 
 ### `/etc/systemd/system/kiosk-stream.service` — receiver
 
@@ -88,7 +110,7 @@ Wants=network-online.target
 [Service]
 Restart=always
 RestartSec=2
-ExecStart=/usr/bin/gst-launch-1.0 -e udpsrc port=5000 caps="video/mpegts, systemstream=(boolean)true" ! tsdemux name=demux demux.video_0_0100 ! h264parse ! avdec_h264 ! videoconvert ! kmssink sync=false
+ExecStart=/usr/bin/gst-launch-1.0 -e udpsrc port=5000 caps="video/mpegts, systemstream=(boolean)true" ! tsdemux name=demux demux.video_0_0100 ! h264parse ! v4l2h264dec ! videoconvert ! kmssink sync=false
 
 [Install]
 WantedBy=multi-user.target
@@ -238,7 +260,9 @@ to Off, which stops the HDMI transmitter. Verified on-device: `blank=4` → `dpm
   changes, re-check the pad name.
 - udpsrc caps must be exactly `video/mpegts, systemstream=(boolean)true` — `application/x-mpegTS`
   fails to link.
-- Use `avdec_h264` (software), not the GPU OMX decoder.
+- Decode is **hardware** (`v4l2h264dec` via `bcm2835-codec`), not software `avdec_h264`. It needs
+  `gpu_mem` ≥ 64MB and the DietPi codec blacklist removed (see Hardware codec enablement above).
+  `avdec_h264` remains as a software fallback if the hardware path ever breaks.
 - Resolution `1280x720` everywhere (panel, Xvfb, capture).
 - The panel auto-offs on HDMI signal loss — that's the mechanism the schedule relies on.
 - Neither host has python3; fern's login shell is fish (use bash over ssh).
@@ -246,8 +270,9 @@ to Off, which stops the HDMI transmitter. Verified on-device: `blank=4` → `dpm
 ## Replication checklist (bare DietPi → running kiosk)
 
 1. Flash DietPi (Debian 13 trixie) on the Pi 3B; bring it up on Tailscale (expect `100.77.77.75`).
-2. Add the three `config.txt` lines; reboot; confirm `/dev/dri/card0` exists.
+2. Add the `config.txt` lines (incl. `gpu_mem_1024=64`); remove the DietPi codec blacklist and add
+   the `modules-load.d` file; reboot; confirm `/dev/dri/card0` and `/dev/video10` exist.
 3. `apt install` the GStreamer packages; set timezone `Europe/London`.
-4. Recreate the 7 files above verbatim; `systemctl daemon-reload`.
+4. Recreate the files above verbatim (receiver, display units, `modules-load.d`); `systemctl daemon-reload`.
 5. `systemctl enable --now kiosk-stream kiosk-display-off.timer kiosk-display-on.timer kiosk-display-sync.service`.
 6. Confirm fern is streaming (its three kiosk services active) and the panel shows the dashboard.
