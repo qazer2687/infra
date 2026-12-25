@@ -27,10 +27,20 @@ fern:  Xvfb :0 (1280x720x24)
          → ungoogled-chromium --kiosk  (https://glance.qazer.org)
          → ffmpeg x11grab (-draw_mouse 0, 60 fps)
          → libx264 ultrafast/zerolatency, 8M, yuv420p
-         → MPEG-TS over UDP → 100.77.77.75:5000?pkt_size=1316
+         → MPEG-TS over UDP → 100.77.77.75:5000?pkt_size=1128
 lily:  udpsrc → tsdemux(video_0_0100) → h264parse → v4l2h264dec (hardware)
-         → videoconvert → kmssink (sync=false) → HDMI panel
+         → videoconvert → kmssink (sync=false skip-vsync=true) → HDMI panel
 ```
+
+**`pkt_size=1128` is mandatory, not a preference.** tailscale0 has MTU 1280; a 1316-byte datagram
+(1316 + 8 UDP + 20 IP = 1344) gets IP-fragmented by the kernel into 1276 + 88. Fragment pairs can
+complete out of order through Tailscale's userspace stack, so datagrams are *delivered* out of
+order even when nothing is lost — tsdemux sees continuity-counter mismatches, marks the PES
+discontinuous, and the decoder smears until the next keyframe. 1128 = 6 × 188; 1128 + 28 = 1156 <
+1280, so no fragmentation, no reordering. Verified by A/B test on 2026-12-25: `pkt_size=1128` →
+0 `CONTINUITY` warnings over 30s; `pkt_size=1316` → 9 in the same window. pcap analysis at both
+ends showed fern egress perfectly contiguous, lily ingress with order inversions despite zero
+kernel drops (`RcvbufErrors`/`InErrors` flat) — the loss was reordering, not dropping.
 
 ## fern side (in this repo)
 
@@ -99,6 +109,25 @@ bcm2835_codec
 4. Reboot, then confirm `/dev/video10` (and siblings) exist and `gst-inspect-1.0 v4l2h264dec`
    reports the element is registered.
 
+### UDP receive buffer — `/etc/sysctl.d/99-kiosk-stream.conf`
+
+```
+net.core.rmem_default=8388608
+net.core.rmem_max=8388608
+```
+
+**Burst safety margin, not the root cause of the smear.** `udpsrc` does not set `SO_RCVBUF`, so the
+socket gets the kernel default (`net.core.rmem_default` ≈ 208KB) — under a second of an 8M stream.
+The 8MB buffer absorbs x264's bursty output (scene cuts, page loads) plus path jitter. It was
+raised during the smear investigation, but the actual backlog cause was kmssink consuming at 30fps
+(see the `skip-vsync` note under the receiver unit below); with that fixed, `Recv-Q` stays 0 and
+`RcvbufErrors` never climbs. Keep it anyway — it costs nothing and protects against bursts. Apply
+with `sysctl -p`, then restart `kiosk-stream` (socket size is fixed at creation).
+
+A few `CONTINUITY` warnings in the first ~20s after a restart are normal startup sync — they must
+stop after that. Persistent warnings mean the stream itself is broken (reordering/drops), not a
+buffer problem — see the fragmentation gotcha below.
+
 ### `/etc/systemd/system/kiosk-stream.service` — receiver
 
 ```ini
@@ -110,11 +139,18 @@ Wants=network-online.target
 [Service]
 Restart=always
 RestartSec=2
-ExecStart=/usr/bin/gst-launch-1.0 -e udpsrc port=5000 caps="video/mpegts, systemstream=(boolean)true" ! tsdemux name=demux demux.video_0_0100 ! h264parse ! v4l2h264dec ! videoconvert ! kmssink sync=false
+ExecStart=/usr/bin/gst-launch-1.0 -e udpsrc port=5000 caps="video/mpegts, systemstream=(boolean)true" ! tsdemux name=demux demux.video_0_0100 ! h264parse ! v4l2h264dec ! videoconvert ! kmssink sync=false skip-vsync=true
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+**`skip-vsync=true` is mandatory.** kmssink waits for vsync internally *and* its pageflip syncs to
+vsync, so each frame costs two vblank periods — consumption caps at 30fps on a 60Hz display. The
+backlog grows until the UDP buffer overflows, the kernel drops datagrams, and lost packets corrupt
+H.264 reference frames: smeared blocks resetting at each keyframe (~4.2s = keyint 250 @ 60fps).
+With `skip-vsync=true` the decoder consumes at full 60fps: verified 2026-12-25 — `Recv-Q` stays 0,
+`RcvbufErrors` delta 0 over 60s, gst CPU ~10% (full-rate hardware decode).
 
 ### `/usr/local/bin/kiosk-display.sh`
 
@@ -263,6 +299,19 @@ to Off, which stops the HDMI transmitter. Verified on-device: `blank=4` → `dpm
 - Decode is **hardware** (`v4l2h264dec` via `bcm2835-codec`), not software `avdec_h264`. It needs
   `gpu_mem` ≥ 64MB and the DietPi codec blacklist removed (see Hardware codec enablement above).
   `avdec_h264` remains as a software fallback if the hardware path ever breaks.
+- If the panel smears (blocks resetting every ~4s, i.e. per keyframe), work through these in
+  order: (1) `journalctl -u kiosk-stream | grep -c CONTINUITY` — persistent warnings mean the
+  stream is losing/reordering datagrams; (2) `RcvbufErrors` in `/proc/net/snmp` on lily — climbing
+  means the receiver can't keep up (kmssink vsync backlog — see `skip-vsync` above — or buffer
+  overflow); (3) reordering with zero kernel drops means IP fragmentation + out-of-order fragment
+  completion (see `pkt_size` note at the top). Flat counters + no new `CONTINUITY` warnings =
+  stream healthy.
+- Diagnosing stream integrity: capture simultaneously at both ends (`tcpdump -i tailscale0` on
+  fern with `src/dst host` filters — note a `udp port` filter misses non-first fragments since they
+  carry no UDP header; use `host` filters), then compare MPEG-TS continuity counters on PID 0x0100
+  after reassembling IP fragments. fern egress contiguous + lily ingress gapped = loss in the
+  tailscale path; fern already gapped = encoder problem. `pkt_size` must keep each datagram under
+  the tailscale0 MTU (1280) — see the pipeline note above.
 - Resolution `1280x720` everywhere (panel, Xvfb, capture).
 - The panel auto-offs on HDMI signal loss — that's the mechanism the schedule relies on.
 - Neither host has python3; fern's login shell is fish (use bash over ssh).
@@ -273,6 +322,7 @@ to Off, which stops the HDMI transmitter. Verified on-device: `blank=4` → `dpm
 2. Add the `config.txt` lines (incl. `gpu_mem_1024=64`); remove the DietPi codec blacklist and add
    the `modules-load.d` file; reboot; confirm `/dev/dri/card0` and `/dev/video10` exist.
 3. `apt install` the GStreamer packages; set timezone `Europe/London`.
-4. Recreate the files above verbatim (receiver, display units, `modules-load.d`); `systemctl daemon-reload`.
+4. Recreate the files above verbatim (receiver, display units, `modules-load.d`, `sysctl.d`);
+   `sysctl -p /etc/sysctl.d/99-kiosk-stream.conf`; `systemctl daemon-reload`.
 5. `systemctl enable --now kiosk-stream kiosk-display-off.timer kiosk-display-on.timer kiosk-display-sync.service`.
 6. Confirm fern is streaming (its three kiosk services active) and the panel shows the dashboard.
