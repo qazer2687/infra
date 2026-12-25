@@ -25,14 +25,14 @@ in
 
     fps = lib.mkOption {
       type = lib.types.int;
-      default = 60;
+      default = 30;
       description = "Capture framerate.";
     };
 
     bitrate = lib.mkOption {
       type = lib.types.str;
       default = "8M";
-      description = "H.264 target bitrate.";
+      description = "Maximum H.264 bitrate (the CRF encode's cap; quality is CRF-driven, this only bounds spikes).";
     };
 
     targetHost = lib.mkOption {
@@ -103,7 +103,7 @@ in
       serviceConfig = {
         User = cfg.user;
         Environment = [ "DISPLAY=:0" ];
-        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -b:v ${cfg.bitrate} -f mpegts udp://${cfg.targetHost}:${toString cfg.targetPort}?pkt_size=1128";
+        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -crf 21 -maxrate ${cfg.bitrate} -bufsize ${cfg.bitrate} -g 30 -f mpegts udp://${cfg.targetHost}:${toString cfg.targetPort}?pkt_size=1128";
         Restart = "always";
         RestartSec = "3s";
       };
