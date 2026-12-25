@@ -103,7 +103,7 @@ in
       serviceConfig = {
         User = cfg.user;
         Environment = [ "DISPLAY=:0" ];
-        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -i :0 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -b:v ${cfg.bitrate} -f mpegts udp://${cfg.targetHost}:${toString cfg.targetPort}?pkt_size=1316";
+        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -b:v ${cfg.bitrate} -f mpegts udp://${cfg.targetHost}:${toString cfg.targetPort}?pkt_size=1316";
         Restart = "always";
         RestartSec = "3s";
       };
