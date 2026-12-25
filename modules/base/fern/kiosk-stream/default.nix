@@ -35,15 +35,10 @@ in
       description = "Maximum H.264 bitrate (the CRF encode's cap; quality is CRF-driven, this only bounds spikes).";
     };
 
-    targetHost = lib.mkOption {
-      type = lib.types.str;
-      description = "Host receiving the stream (lily's tailnet address).";
-    };
-
-    targetPort = lib.mkOption {
+    streamPort = lib.mkOption {
       type = lib.types.port;
       default = 5000;
-      description = "UDP port the MPEG-TS stream is sent to.";
+      description = "TCP port the stream is served on. The receiver (lily) connects to fern; fern never initiates.";
     };
 
     user = lib.mkOption {
@@ -103,7 +98,7 @@ in
       serviceConfig = {
         User = cfg.user;
         Environment = [ "DISPLAY=:0" ];
-        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -crf 21 -maxrate ${cfg.bitrate} -bufsize ${cfg.bitrate} -g 30 -f mpegts udp://${cfg.targetHost}:${toString cfg.targetPort}?pkt_size=1128";
+        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -crf 21 -maxrate ${cfg.bitrate} -bufsize ${cfg.bitrate} -g 30 -f mpegts tcp://0.0.0.0:${toString cfg.streamPort}?listen=1&listen_timeout=-1";
         Restart = "always";
         RestartSec = "3s";
       };

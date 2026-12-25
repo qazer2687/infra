@@ -27,20 +27,23 @@ fern:  Xvfb :0 (1280x720x24)
          → ungoogled-chromium --kiosk  (http://100.89.124.24:8090/live)
          → ffmpeg x11grab (-draw_mouse 0, 30 fps)
          → libx264 veryfast/zerolatency, CRF 21 capped at 8M, yuv420p, 1s keyframes
-         → MPEG-TS over UDP → 100.77.77.75:5000?pkt_size=1128
-lily:  udpsrc → tsdemux(video_0_0100) → h264parse → v4l2h264dec (hardware)
+         → MPEG-TS over TCP → listens on 0.0.0.0:5000 (lily connects to fern)
+lily:  tcpclientsrc (→ fern:5000) → tsdemux(video_0_0100) → h264parse → v4l2h264dec (hardware)
          → videoconvert → kmssink (sync=false skip-vsync=true) → HDMI panel
 ```
 
-**`pkt_size=1128` is mandatory, not a preference.** tailscale0 has MTU 1280; a 1316-byte datagram
-(1316 + 8 UDP + 20 IP = 1344) gets IP-fragmented by the kernel into 1276 + 88. Fragment pairs can
-complete out of order through Tailscale's userspace stack, so datagrams are *delivered* out of
-order even when nothing is lost — tsdemux sees continuity-counter mismatches, marks the PES
-discontinuous, and the decoder smears until the next keyframe. 1128 = 6 × 188; 1128 + 28 = 1156 <
-1280, so no fragmentation, no reordering. Verified by A/B test on 2026-12-25: `pkt_size=1128` →
-0 `CONTINUITY` warnings over 30s; `pkt_size=1316` → 9 in the same window. pcap analysis at both
-ends showed fern egress perfectly contiguous, lily ingress with order inversions despite zero
-kernel drops (`RcvbufErrors`/`InErrors` flat) — the loss was reordering, not dropping.
+**Transport is TCP, and the direction is lily → fern.** MPEG-TS over UDP was dropped
+because the tailscale path reorders datagrams under real load: measured 2026-12-25 with a
+playing video block, lily received ~407 datagrams/s with `RcvbufErrors` flat (no loss, no
+buffer overflow) yet logged ~15 `CONTINUITY` errors/s — arrival-order inversions. The old
+`pkt_size=1128` fix only removed IP fragmentation; its "0 errors" A/B ran on static content
+at near-zero bitrate, so there were no packets to reorder. TCP hands lily an ordered, lossless
+byte stream (the kernel TCP stack reassembles order regardless of what tailscale does to the
+underlying packets), so tsdemux never sees a discontinuity. GStreamer has no TCP *server*
+source, so fern listens (`tcp://0.0.0.0:5000?listen=1&listen_timeout=-1`) and lily's
+`tcpclientsrc` connects to fern's tailnet address. When the receiver stops (nightly off),
+ffmpeg loses its client, exits, and systemd restarts it into an idle listen — it reconnects
+when lily comes back at 10:00.
 
 ## fern side (in this repo)
 
@@ -49,15 +52,15 @@ Module: `modules/base/fern/kiosk-stream/default.nix`. Enabled in `hosts/fern/def
 ```nix
 modules.kiosk-stream = {
   enable = true;
-  targetHost = "100.77.77.75";
   url = "http://100.89.124.24:8090/live";
 };
 ```
 
 Options: `url` (module default `https://glance.qazer.org`, overridden on fern to
 `http://100.89.124.24:8090/live`), `resolution` (`1280x720`), `fps` (`30`),
-`bitrate` (`8M` — the CRF encode's cap, not a target), `targetPort` (`5000`),
-`user` (`kiosk`). Three systemd services, all `Restart=always`: `xvfb-kiosk`,
+`bitrate` (`8M` — the CRF encode's cap, not a target), `streamPort` (`5000` — the TCP port
+fern listens on), `user` (`kiosk`). fern needs no knowledge of lily's address — lily
+connects to fern. Three systemd services, all `Restart=always`: `xvfb-kiosk`,
 `kiosk-chromium`, `kiosk-stream`.
 
 **Stream encoding: 30 fps, CRF-capped VBR, 1s keyframes.** The only continuously
@@ -134,24 +137,23 @@ bcm2835_codec
 4. Reboot, then confirm `/dev/video10` (and siblings) exist and `gst-inspect-1.0 v4l2h264dec`
    reports the element is registered.
 
-### UDP receive buffer — `/etc/sysctl.d/99-kiosk-stream.conf`
+### UDP receive buffer — `/etc/sysctl.d/99-kiosk-stream.conf` (UDP-era, kept but moot)
 
 ```
 net.core.rmem_default=8388608
 net.core.rmem_max=8388608
 ```
 
-**Burst safety margin, not the root cause of the smear.** `udpsrc` does not set `SO_RCVBUF`, so the
-socket gets the kernel default (`net.core.rmem_default` ≈ 208KB) — under a second of an 8M stream.
-The 8MB buffer absorbs x264's bursty output (scene cuts, page loads) plus path jitter. It was
-raised during the smear investigation, but the actual backlog cause was kmssink consuming at 30fps
-(see the `skip-vsync` note under the receiver unit below); with that fixed, `Recv-Q` stays 0 and
-`RcvbufErrors` never climbs. Keep it anyway — it costs nothing and protects against bursts. Apply
-with `sysctl -p`, then restart `kiosk-stream` (socket size is fixed at creation).
+**Historical — the transport is now TCP, so this no longer matters.** This buffer was raised
+during the UDP smear investigation (the kernel default ~208KB was under a second of an 8M
+stream). The real backlog cause back then was kmssink consuming at 30fps (see the
+`skip-vsync` note below); after that fix `Recv-Q` stayed 0 and `RcvbufErrors` never climbed.
+The residual continuity errors turned out to be tailscale reordering under load, which TCP
+eliminates entirely (see the transport note at the top). Kept on the host because it costs
+nothing; TCP flow control handles buffering now. Apply with `sysctl -p` if ever recreated.
 
 A few `CONTINUITY` warnings in the first ~20s after a restart are normal startup sync — they must
-stop after that. Persistent warnings mean the stream itself is broken (reordering/drops), not a
-buffer problem — see the fragmentation gotcha below.
+stop after that. Persistent warnings mean the stream itself is broken, not a buffer problem.
 
 ### `/etc/systemd/system/kiosk-stream.service` — receiver
 
@@ -164,7 +166,7 @@ Wants=network-online.target
 [Service]
 Restart=always
 RestartSec=2
-ExecStart=/usr/bin/gst-launch-1.0 -e udpsrc port=5000 caps="video/mpegts, systemstream=(boolean)true" ! tsdemux name=demux demux.video_0_0100 ! h264parse ! v4l2h264dec ! videoconvert ! kmssink sync=false skip-vsync=true
+ExecStart=/usr/bin/gst-launch-1.0 -e tcpclientsrc host=100.77.88.58 port=5000 ! tsdemux name=demux demux.video_0_0100 ! h264parse ! v4l2h264dec ! videoconvert ! kmssink sync=false skip-vsync=true
 
 [Install]
 WantedBy=multi-user.target
@@ -324,24 +326,29 @@ to Off, which stops the HDMI transmitter. Verified on-device: `blank=4` → `dpm
 - tsdemux names its video pad **`video_0_0100`** (stream index + PID `0x0100`), not `video_0`. The
   PID is deterministic for ffmpeg's mpegts muxer with a single video stream, but if the fern encode
   changes, re-check the pad name.
-- udpsrc caps must be exactly `video/mpegts, systemstream=(boolean)true` — `application/x-mpegTS`
-  fails to link.
+- The stream is **TCP, lily → fern** (fern listens on `streamPort`, lily's `tcpclientsrc` connects).
+  If the panel freezes, check on fern that `kiosk-stream` is listening (`ss -ltn | grep 5000`) and on
+  lily that `tcpclientsrc` connected; a receiver restart reconnects automatically. If fern's ffmpeg
+  exits with "Broken pipe", that's the receiver disconnecting (normal on nightly off) — systemd
+  restarts it into an idle listen.
+- fern's firewall must allow inbound TCP on the stream port from the tailnet. The tailscale
+  `ts-input` interface rule sits before nixos-fw, so tailnet traffic needs no explicit allowance;
+  only add `networking.firewall.allowedTCPPorts` if the receiver is ever off-tailnet.
 - Decode is **hardware** (`v4l2h264dec` via `bcm2835-codec`), not software `avdec_h264`. It needs
   `gpu_mem` ≥ 64MB and the DietPi codec blacklist removed (see Hardware codec enablement above).
   `avdec_h264` remains as a software fallback if the hardware path ever breaks.
 - If the panel smears (blocks resetting every ~1s, i.e. per keyframe), work through these in
   order: (1) `journalctl -u kiosk-stream | grep -c CONTINUITY` — persistent warnings mean the
-  stream is losing/reordering datagrams; (2) `RcvbufErrors` in `/proc/net/snmp` on lily — climbing
-  means the receiver can't keep up (kmssink vsync backlog — see `skip-vsync` above — or buffer
-  overflow); (3) reordering with zero kernel drops means IP fragmentation + out-of-order fragment
-  completion (see `pkt_size` note at the top). Flat counters + no new `CONTINUITY` warnings =
-  stream healthy.
-- Diagnosing stream integrity: capture simultaneously at both ends (`tcpdump -i tailscale0` on
-  fern with `src/dst host` filters — note a `udp port` filter misses non-first fragments since they
-  carry no UDP header; use `host` filters), then compare MPEG-TS continuity counters on PID 0x0100
-  after reassembling IP fragments. fern egress contiguous + lily ingress gapped = loss in the
-  tailscale path; fern already gapped = encoder problem. `pkt_size` must keep each datagram under
-  the tailscale0 MTU (1280) — see the pipeline note above.
+  stream is losing/reordering datagrams; over TCP this should be ~0 forever, so any recurrence
+  means the receiver fell back or the encode broke; (2) `RcvbufErrors` in `/proc/net/snmp` on lily
+  — climbing means the receiver can't keep up (kmssink vsync backlog — see `skip-vsync` above);
+  (3) if continuity is clean but it still smears, suspect the encoder or the panel side, not the
+  transport. Flat counters + no new `CONTINUITY` warnings = stream healthy.
+- Diagnosing stream integrity (UDP-era technique, kept for reference): capture simultaneously at
+  both ends (`tcpdump -i tailscale0` with `host` filters — a `udp port` filter misses non-first
+  fragments), then compare MPEG-TS continuity counters on PID 0x0100. Over TCP, packet-level
+  integrity is the kernel's job; continuity warnings at the receiver point upstream (encoder) or
+  at the receiver itself, not the network.
 - Resolution `1280x720` everywhere (panel, Xvfb, capture).
 - The panel auto-offs on HDMI signal loss — that's the mechanism the schedule relies on.
 - Neither host has python3; fern's login shell is fish (use bash over ssh).

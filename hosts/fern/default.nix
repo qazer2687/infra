@@ -135,7 +135,6 @@
     glance-api.enable = true;
     kiosk-stream = {
       enable = true;
-      targetHost = "100.77.77.75";
       url = "http://100.89.124.24:8090/live";
     };
 
