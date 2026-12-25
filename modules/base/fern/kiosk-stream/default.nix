@@ -85,7 +85,7 @@ in
           "DISPLAY=:0"
           "HOME=/var/lib/kiosk"
         ];
-        ExecStart = "${pkgs.ungoogled-chromium}/bin/chromium --kiosk --no-first-run --no-default-browser-check --password-store=basic --ozone-platform=x11 --user-data-dir=/var/lib/kiosk ${cfg.url}";
+        ExecStart = "${pkgs.ungoogled-chromium}/bin/chromium --kiosk --no-first-run --no-default-browser-check --password-store=basic --ozone-platform=x11 --user-data-dir=/var/lib/kiosk --window-position=0,0 --window-size=${lib.replaceStrings ["x"] [","] cfg.resolution} --force-device-scale-factor=1 ${cfg.url}";
         Restart = "always";
         RestartSec = "3s";
       };

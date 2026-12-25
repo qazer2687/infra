@@ -59,6 +59,17 @@ Options: `url` (module default `https://glance.qazer.org`, overridden on fern to
 `bitrate` (`8M`), `targetPort` (`5000`), `user` (`kiosk`). Three systemd services, all
 `Restart=always`: `xvfb-kiosk`, `kiosk-chromium`, `kiosk-stream`.
 
+**Chromium needs explicit window bounds.** Xvfb runs with no window manager, so `--kiosk`
+cannot go fullscreen via the EWMH `_NET_WM_STATE_FULLSCREEN` hint — there is nothing to
+honor it, and Chromium falls back to sizing its own window from whatever RandR reports at
+startup, then persists that size in its profile (`/var/lib/kiosk`). Observed 2026-12-25:
+the window opened as ~1001x620 at (108,51), letterboxed on the 1280x720 screen — the
+dashboard rendered as a small gray rectangle with blocks cut off at the window edge. The
+ExecStart therefore passes `--window-position=0,0 --window-size=<resolution>
+--force-device-scale-factor=1` (window-size derived from `resolution` via
+`lib.replaceStrings`). If a stale window placement ever persists in the profile, removing
+`/var/lib/kiosk` resets it.
+
 **Rebuild workflow:** edit on sage → commit → push → deliver to fern via **git bundle** (fern's
 `git pull` is broken — a dangling sops-nix ssh-keys symlink) → **Alex rebuilds fern** (the
 assistant never runs `nixos-rebuild` on fern). fern's repo copy lives at `/home/alex/infra`
@@ -293,6 +304,11 @@ to Off, which stops the HDMI transmitter. Verified on-device: `blank=4` → `dpm
 
 ## Gotchas
 
+- `--kiosk` alone does not size the window when there is no window manager (Xvfb here):
+  Chromium picks its own size/position and persists it. The module passes explicit
+  `--window-position=0,0 --window-size=W,H --force-device-scale-factor=1`; if the browser
+  ever shows up letterboxed again, suspect a stale persisted window placement in
+  `/var/lib/kiosk` (delete it) before suspecting the flags.
 - tsdemux names its video pad **`video_0_0100`** (stream index + PID `0x0100`), not `video_0`. The
   PID is deterministic for ffmpeg's mpegts muxer with a single video stream, but if the fern encode
   changes, re-check the pad name.
