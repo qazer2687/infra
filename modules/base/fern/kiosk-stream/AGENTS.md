@@ -17,14 +17,14 @@ arrives, fern drives the panel directly via the cage module and this whole rig i
 - fern: NixOS, tailnet `100.77.88.58` — stream sender.
 - lily: Raspberry Pi 3B, DietPi (Debian 13 trixie, arm64), tailnet `100.77.77.75` — receiver +
   panel driver. Runs from flash storage, so it can die; this file is how it gets rebuilt.
-- Touch: deferred. Dashboard content is out of scope (Glance, deployed via Flux from
-  `~/Projects/manifests`).
+- Touch: deferred. Dashboard content is out of scope — the kiosk renders whatever `url` points at
+  (currently `http://100.89.124.24:8090/live`); changing content doesn't require touching this rig.
 
 ## Pipeline at a glance
 
 ```
 fern:  Xvfb :0 (1280x720x24)
-         → ungoogled-chromium --kiosk  (https://glance.qazer.org)
+         → ungoogled-chromium --kiosk  (http://100.89.124.24:8090/live)
          → ffmpeg x11grab (-draw_mouse 0, 60 fps)
          → libx264 ultrafast/zerolatency, 8M, yuv420p
          → MPEG-TS over UDP → 100.77.77.75:5000?pkt_size=1128
@@ -50,10 +50,12 @@ Module: `modules/base/fern/kiosk-stream/default.nix`. Enabled in `hosts/fern/def
 modules.kiosk-stream = {
   enable = true;
   targetHost = "100.77.77.75";
+  url = "http://100.89.124.24:8090/live";
 };
 ```
 
-Options: `url` (default `https://glance.qazer.org`), `resolution` (`1280x720`), `fps` (`60`),
+Options: `url` (module default `https://glance.qazer.org`, overridden on fern to
+`http://100.89.124.24:8090/live`), `resolution` (`1280x720`), `fps` (`60`),
 `bitrate` (`8M`), `targetPort` (`5000`), `user` (`kiosk`). Three systemd services, all
 `Restart=always`: `xvfb-kiosk`, `kiosk-chromium`, `kiosk-stream`.
 
