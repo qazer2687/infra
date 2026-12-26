@@ -104,7 +104,7 @@ in
       serviceConfig = {
         User = cfg.user;
         Environment = [ "DISPLAY=:0" "LD_LIBRARY_PATH=/run/opengl-driver/lib" ];
-        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -vaapi_device /dev/dri/renderD128 -vf format=nv12,hwupload=extra_hw_frames=10 -c:v h264_vaapi -rc_mode CBR -b:v ${cfg.bitrate} -bufsize ${cfg.bitrate} -g 30 -f mpegts tcp://0.0.0.0:${toString cfg.streamPort}?listen=1&listen_timeout=-1";
+        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -vaapi_device /dev/dri/renderD128 -vf format=nv12,hwupload=extra_hw_frames=10 -c:v h264_vaapi -profile:v 77 -rc_mode CBR -b:v ${cfg.bitrate} -bufsize ${cfg.bitrate} -g 30 -f mpegts tcp://0.0.0.0:${toString cfg.streamPort}?listen=1&listen_timeout=-1";
         Restart = "always";
         RestartSec = "3s";
       };
