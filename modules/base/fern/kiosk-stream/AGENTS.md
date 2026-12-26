@@ -27,7 +27,7 @@ arrives, fern drives the panel directly via the cage module and this whole rig i
 fern:  Xvfb :0 (1280x720x24)
          → ungoogled-chromium --kiosk  (http://127.0.0.1:8090/live)
          → ffmpeg x11grab (-draw_mouse 0, 30 fps)
-         → libx264 veryfast/zerolatency, CRF 21 capped at 8M, yuv420p, 1s keyframes
+         → VAAPI hardware encode (h264_vaapi, CBR, 1s keyframes) via /dev/dri/renderD128
          → MPEG-TS over TCP → listens on 0.0.0.0:5000 (lily connects to fern)
 lily:  tcpclientsrc (→ fern:5000) → tsdemux(video_0_0100) → h264parse → v4l2h264dec (hardware)
          → videoconvert → kmssink (sync=false skip-vsync=true) → HDMI panel
@@ -59,21 +59,12 @@ modules.kiosk-stream = {
 
 Options: `url` (module default `https://glance.qazer.org`, overridden on fern to
 `http://127.0.0.1:8090/live` — the dashboard server runs on fern itself), `resolution` (`1280x720`), `fps` (`30`),
-`bitrate` (`8M` — the CRF encode's cap, not a target), `streamPort` (`5000` — the TCP port
+`bitrate` (`8M` — CBR target for the VAAPI encoder), `streamPort` (`5000` — the TCP port
 fern listens on), `user` (`kiosk`). fern needs no knowledge of lily's address — lily
 connects to fern. Three systemd services, all `Restart=always`: `xvfb-kiosk`,
 `kiosk-chromium`, `kiosk-stream`.
 
-**Stream encoding: 30 fps, CRF-capped VBR, 1s keyframes.** The only continuously
-moving dashboard content is the video block, whose source is 27 fps — 60 fps capture
-doubled capture/encode/network work for zero extra unique frames. The encode is
-CRF 21 + `-maxrate/-bufsize 8M` + veryfast + zerolatency: bits follow content
-(static screens → near-zero bitrate, the idle win; motion gets what it needs up to
-the 8M cap) instead of a constant 8M CBR. The constant rate stressed the tailscale
-path under video load — observed 2026-12-25: ~3,875 continuity errors in 2 min
-(~32/s) on lily, decoder smearing until the next keyframe; content-adaptive rate
-(~1–3M) + 30 fps removes the burst pressure. `-g 30` = 1s keyframes (was keyint
-250 @ 60fps ≈ 4.2s), so any residual loss recovers within a second.
+**Stream encoding: VAAPI hardware encode (h264_vaapi), CBR, 30 fps, 1s keyframes.** The Ryzen 2400G's Vega iGPU has a VCN encoder that handles H.264; mesa's radeonsi VAAPI driver exposes it (verified on fern 2026-12-26: CBR/VBR/ICQ all encode, dmesg clean). The module enables `hardware.graphics` with libva to provide the VAAPI stack; libva loads the radeonsi driver from `/run/opengl-driver/lib/dri/radeonsi_drv_video.so` (hardcoded first search path — the symlink the graphics module creates). CBR at the configured bitrate keeps the rate stable; over TCP the receiver's flow control handles it (the 2026-12-25 continuity-error episode was UDP reordering under load, fixed by the TCP transport, not the encode rate). `-g 30` = 1s keyframes, so any residual loss recovers within a second. Reverting to software x264: replace the VAAPI flags with `-c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -crf 21 -maxrate ${cfg.bitrate} -bufsize ${cfg.bitrate}` and drop `-vaapi_device`/`-vf`/`LD_LIBRARY_PATH`.
 
 **Chromium needs explicit window bounds.** Xvfb runs with no window manager, so `--kiosk`
 cannot go fullscreen via the EWMH `_NET_WM_STATE_FULLSCREEN` hint — there is nothing to

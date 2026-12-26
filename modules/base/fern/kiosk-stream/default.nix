@@ -32,7 +32,7 @@ in
     bitrate = lib.mkOption {
       type = lib.types.str;
       default = "8M";
-      description = "Maximum H.264 bitrate (the CRF encode's cap; quality is CRF-driven, this only bounds spikes).";
+      description = "H.264 bitrate target (VAAPI CBR encode).";
     };
 
     streamPort = lib.mkOption {
@@ -53,6 +53,12 @@ in
       isNormalUser = true;
       home = "/var/lib/kiosk";
       description = "Chromium kiosk user";
+    };
+
+    # VAAPI hardware encoding: libva loads the radeonsi driver from /run/opengl-driver.
+    hardware.graphics = {
+      enable = true;
+      extraPackages = [ pkgs.libva ];
     };
 
     systemd.services.xvfb-kiosk = {
@@ -97,8 +103,8 @@ in
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         User = cfg.user;
-        Environment = [ "DISPLAY=:0" ];
-        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -crf 21 -maxrate ${cfg.bitrate} -bufsize ${cfg.bitrate} -g 30 -f mpegts tcp://0.0.0.0:${toString cfg.streamPort}?listen=1&listen_timeout=-1";
+        Environment = [ "DISPLAY=:0" "LD_LIBRARY_PATH=/run/opengl-driver/lib" ];
+        ExecStart = "${pkgs.ffmpeg-full}/bin/ffmpeg -loglevel warning -f x11grab -framerate ${toString cfg.fps} -video_size ${cfg.resolution} -draw_mouse 0 -i :0 -vaapi_device /dev/dri/renderD128 -vf format=nv12,hwupload=extra_hw_frames=10 -c:v h264_vaapi -rc_mode CBR -b:v ${cfg.bitrate} -bufsize ${cfg.bitrate} -g 30 -f mpegts tcp://0.0.0.0:${toString cfg.streamPort}?listen=1&listen_timeout=-1";
         Restart = "always";
         RestartSec = "3s";
       };
