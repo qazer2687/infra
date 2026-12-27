@@ -108,6 +108,10 @@ in
       after = [
         "network-online.target"
         "systemd-user-sessions.service"
+        # Ordering only (not a hard requires): seatd is wantedBy multi-user
+        # too; without this, a boot race can leave cage crash-looping until
+        # the seatd socket appears. Restart=always self-heals regardless.
+        "seatd.service"
       ];
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
