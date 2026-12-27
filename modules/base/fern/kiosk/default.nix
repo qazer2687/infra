@@ -13,7 +13,9 @@ let
   # kernel console (fbcon) takes the panel over and keeps emitting a signal
   # (the tty), so the panel never sees signal loss. Writing 4 to
   # /sys/class/graphics/fb0/blank flips the connector dpms to Off.
-  kioskDisplay = pkgs.writeShellScript "kiosk-display" ''
+  # writeShellScriptBin (not writeShellScript): the Bin variant places the
+  # script at $out/bin/<name>, which is what the ExecStart paths below expect.
+  kioskDisplay = pkgs.writeShellScriptBin "kiosk-display" ''
     set -euo pipefail
     FB=/sys/class/graphics/fb0/blank
 
@@ -69,7 +71,18 @@ in
       isNormalUser = true;
       home = "/var/lib/kiosk";
       description = "Rack panel kiosk user (cage + Chromium)";
+      extraGroups = [ "seat" ];
     };
+
+    # Seat management for cage. The kiosk runs outside any login session, so
+    # libseat's logind and builtin (embedded seatd) backends cannot grant a
+    # session — observed 2026-12-27: "Could not open tty0 ... Permission
+    # denied" then "Timeout waiting session to become active" -> no DRM
+    # session. The seatd daemon (root) owns the seat and opens the tty; the
+    # kiosk user joins its group and cage's libseat connects via the socket.
+    # Chromium stays sandboxed as the unprivileged kiosk user — no root, no
+    # --no-sandbox.
+    services.seatd.enable = true;
 
     # Mesa EGL/GBM stack for cage/wlroots on the Vega iGPU. No libva: the
     # VAAPI encode is gone with the streaming rig. (If in-browser video decode

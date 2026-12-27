@@ -44,6 +44,13 @@ modules.kiosk = {
 
 Options: `url`, `user` (`kiosk`). What it provides:
 
+- **`services.seatd.enable = true`** — kept inside this module. The kiosk runs
+  outside any login session, so libseat's logind/builtin backends cannot grant
+  a session (observed 2026-12-27: tty permission denied → "Timeout waiting
+  session to become active" → no DRM session, crash-loop). The seatd daemon
+  (root) owns the seat and opens the tty; `kiosk` joins the `seat` group and
+  cage's libseat connects via the socket. Chromium stays sandboxed as the
+  unprivileged `kiosk` user — no root, no `--no-sandbox`.
 - `hardware.graphics` (Mesa EGL/GBM for cage on Vega). **No libva** — the VAAPI encode is gone
   with the streaming rig. Add `pkgs.libva` to `extraPackages` only if in-browser video decode
   ever needs VA-API.
@@ -68,11 +75,12 @@ writable knob.
 
 ## Verify on arrival (first deploy)
 
-1. `systemctl status kiosk` — cage must acquire DRM master and the seat. **Risk:** a systemd
-   service outside a login session may fail libseat/logind seat acquisition. Fallback (accepted,
-   single-user threat model): set `User = "root"` in the service — root opens the DRM node
-   directly, no seat needed. If the service crash-loops with a seat/permission error, that is the
-   switch to make.
+1. `systemctl status kiosk` — cage must acquire DRM master **via seatd**. The
+   original risk (a systemd service outside a login session fails seat
+   acquisition) was real on first deploy and is resolved by the module's seatd
+   daemon + `seat` group membership. Last-resort fallback (accepted,
+   single-user threat model): `User = "root"` — but root also forces
+   `--no-sandbox` on chromium, which is why seatd is preferred.
 2. `cage` picks the EDID-preferred mode; confirm the panel gets 1280x720@60
    (`sudo cat /sys/class/drm/card0-DP-4/modes`, `journalctl -u kiosk`). Fallback if the wrong mode
    sticks: a `wlr-randr` wrapper before chromium, or `video=DP-4:1280x720@60` kernel param.
