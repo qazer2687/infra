@@ -56,8 +56,8 @@ Options: `url`, `user` (`kiosk`). What it provides:
   ever needs VA-API.
 - **udev rules:** `kiosk` gets `/dev/dri/card0` + `renderD128` (DRM master + render) and the
   touch digitizer (`222a:0001`).
-- **`kiosk.service`:** `cage -- ungoogled-chromium --ozone-platform=wayland --kiosk
-  --touch-events=enabled ... http://127.0.0.1:8090/live`, `RuntimeDirectory=kiosk`,
+- **`kiosk.service`:** `cage -- ungoogled-chromium --ozone-platform=wayland
+  --app=<url> --touch-events=enabled ...`, `RuntimeDirectory=kiosk`,
   `XDG_RUNTIME_DIR=/run/kiosk`, `StateDirectory=kiosk` (browser profile at `/var/lib/kiosk`),
   `Restart=always`. Plain systemd service — **not** `services.cage` (that module is
   TTY1/getty-oriented, too invasive for headless fern).
@@ -106,6 +106,11 @@ sudo nixos-rebuild switch
 
 ## Gotchas
 
+- **App mode, not `--kiosk`:** chromium 148 on Wayland ignores `--kiosk`
+  (observed 2026-12-27: browser window with tab strip, plus NTP "incorrect
+  profile type" log spam). `--app=<url>` opens an app window — no tab bar, no
+  omnibox — and cage makes it fullscreen. Verified on the panel 2026-12-27;
+  don't "fix" it back to `--kiosk`.
 - **DP-4-only DP++** — the single most fragile fact; cabling changes break video silently.
 - fern's USB-C port0 never negotiates CC — touch must stay on USB-A.
 - The event number for touch drifts (`event7` today); anything keying on `eventN` is wrong — use

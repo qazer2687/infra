@@ -122,7 +122,12 @@ in
           "HOME=/var/lib/kiosk"
           "XDG_RUNTIME_DIR=/run/kiosk"
         ];
-        ExecStart = "${pkgs.cage}/bin/cage -- ${pkgs.ungoogled-chromium}/bin/chromium --ozone-platform=wayland --kiosk --touch-events=enabled --no-first-run --no-default-browser-check --password-store=basic --user-data-dir=/var/lib/kiosk --force-device-scale-factor=1 ${cfg.url}";
+        # App mode (--app=URL), not --kiosk: chromium 148 on Wayland ignores
+        # --kiosk (observed 2026-12-27: browser window with tab strip, plus the
+        # NTP "incorrect profile type" log spam). An app window has no tab bar
+        # or omnibox by construction; cage makes it fullscreen, so the panel
+        # gets a chromeless dashboard. Verified on the panel 2026-12-27.
+        ExecStart = "${pkgs.cage}/bin/cage -- ${pkgs.ungoogled-chromium}/bin/chromium --ozone-platform=wayland --app=${cfg.url} --touch-events=enabled --no-first-run --no-default-browser-check --password-store=basic --user-data-dir=/var/lib/kiosk --force-device-scale-factor=1";
         Restart = "always";
         RestartSec = "3s";
       };
