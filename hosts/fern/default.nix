@@ -133,7 +133,7 @@
 
     # Dashboard
     glance-api.enable = true;
-    kiosk-stream = {
+    kiosk = {
       enable = true;
       url = "http://127.0.0.1:8090/live";
     };
